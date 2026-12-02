@@ -124,6 +124,11 @@ const StyledRemoveMeasure = styled.button`
     cursor: not-allowed;
     opacity: 0.35;
   }
+
+  @media (pointer: coarse), (max-width: 768px) {
+    width: 44px;
+    height: 44px;
+  }
 `
 
 const StyledEmptyMeasures = styled.span`
@@ -213,12 +218,18 @@ const StyledToggleButton = styled.button<{ $selected?: boolean }>`
     background: ${({ $selected }) =>
       $selected ? 'var(--pure-chrome-selection)' : 'var(--purechart-panel-subtle)'};
   }
+
+  @media (pointer: coarse), (max-width: 768px) {
+    height: auto;
+    min-height: 44px;
+  }
 `
 
 const StyledNumberRow = styled.div`
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--purechart-space-sm);
+  @media (max-width: 480px) { grid-template-columns: minmax(0, 1fr); }
 `
 
 const StyledNumberField = styled.label`
@@ -671,6 +682,8 @@ export function ControlsPanel({
 const StyledAxisRow = styled.div`
   display: flex;
   gap: var(--purechart-space-sm);
+  min-width: 0;
+  @media (max-width: 480px) { flex-direction: column; }
 `
 
 const StyledAxisField = styled.div`

@@ -383,7 +383,7 @@ function ChartDocumentApp({
       {recovery.error && <InlineBanner variant="danger">{recovery.error}</InlineBanner>}
       {recovery.entries.length > 0 && <details style={{ padding: '8px 16px', flexShrink: 0 }}>
         <summary>Recover interrupted work ({recovery.entries.length})</summary>
-        {recovery.entries.map(entry => <div key={entry.id} style={{ display: 'flex', gap: 12, alignItems: 'center', padding: 8 }}>
+        {recovery.entries.map(entry => <div key={entry.id} style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', padding: 8, minWidth: 0 }}>
           <span>{entry.sheet.title} · {new Date(entry.updatedAt).toLocaleString()}</span>
           <button onClick={async () => {
             try { await beforeOpenRef.current() }

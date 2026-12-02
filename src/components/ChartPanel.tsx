@@ -29,4 +29,8 @@ export const ChartPanel = styled.section`
   details[open] > :not(summary) { margin-top: 10px; }
   details > button { margin-right: 5px; }
   [role=alert] { color: var(--pure-danger-text, #a03930); }
+  @media (pointer: coarse), (max-width: 768px) {
+    input:not([type=checkbox]), button { min-height: 44px; }
+    input:not([type=checkbox]) { font-size: 16px; }
+  }
 `

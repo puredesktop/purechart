@@ -82,6 +82,7 @@ const StyledRoot = styled.div`
   overflow: hidden;
   width: 100%;
   height: 100%;
+  min-width: 0;
   min-height: 0;
   background: transparent;
   color: var(--purechart-text);
@@ -96,7 +97,8 @@ const StyledWorkspace = styled.div`
   min-height: 0;
   min-width: 0;
   &[data-controls-hidden='true'] { grid-template-columns: minmax(0, 1fr); }
-  @media (max-width: 600px) {
+  /* Narrow: the controls stack over the chart, each full width. */
+  @media (max-width: 768px) {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(160px, 40%) minmax(200px, 1fr);
     &[data-controls-hidden='true'] { grid-template-rows: minmax(0, 1fr); }
@@ -124,7 +126,7 @@ const StyledPaneSize = styled.label`
   font-size: 12px;
   color: var(--purechart-muted);
   input { min-width: 0; width: 130px; accent-color: var(--purechart-focus); }
-  @media (max-width: 600px) { display: none; }
+  @media (max-width: 768px) { display: none; }
 `
 
 const StyledTabs = styled.nav`
@@ -160,6 +162,7 @@ const StyledTab = styled.button`
   ${enterprise} &:hover:not([aria-pressed='true']) { background: var(--n-hover); color: var(--n-ink); }
   /* The open tab: the shared selected look (--p-chosen ground, --p-chosen-edge hairline), words ink. */
   ${enterprise} &[aria-pressed='true'] { border-color: transparent; background: var(--p-chosen); box-shadow: var(--p-chosen-edge); color: var(--n-ink); }
+  @media (pointer: coarse), (max-width: 768px) { min-height: 44px; }
 `
 
 const StyledMain = styled.section`
@@ -186,6 +189,9 @@ const StyledHeader = styled(EditorToolbar)`
     min-height: 40px;
     flex-wrap: wrap;
     padding: 6px 10px;
+  }
+  @media (max-width: 480px) {
+    && { margin: 0 8px 8px; gap: 8px; }
   }
 `
 
@@ -262,6 +268,10 @@ const StyledHeaderExportButton = styled(ToolbarSelect)`
     cursor: not-allowed;
     opacity: 0.4;
   }
+
+  @media (pointer: coarse), (max-width: 768px) {
+    &&&, ${enterprise} &&& { min-height: 44px; height: auto; }
+  }
 `
 
 /** Icon-only toolbar button that closes and reopens the controls column. */
@@ -276,6 +286,9 @@ const StyledPanelToggle = styled(StyledHeaderExportButton)`
     padding: 0;
   }
   ${enterprise} &&& { width: 28px; padding: 0; }
+  @media (pointer: coarse), (max-width: 768px) {
+    ${enterprise} &&&& { width: 44px; }
+  }
 `
 
 const StyledCanvasArea = styled.div`
@@ -283,10 +296,12 @@ const StyledCanvasArea = styled.div`
   flex-direction: column;
   gap: 12px;
   flex: 1;
+  min-width: 0;
   min-height: 0;
   padding: 0 16px 12px 0;
   [data-controls-hidden=true] & { padding-left: 16px; }
-  @media (max-width: 600px) { padding-left: 16px; }
+  @media (max-width: 768px) { padding-left: 16px; }
+  @media (max-width: 480px) { padding: 0 8px 8px; }
   background: transparent;
   overflow: hidden;
 `
@@ -366,6 +381,7 @@ const StyledStatus = styled(MetaText)`
   background: var(--pure-chrome-bar);
   white-space: normal;
   ${enterprise} & { font-family: var(--platform-typography-font-family); }
+  @media (max-width: 480px) { padding: var(--purechart-space-sm) 12px; }
 `
 
 //#endregion

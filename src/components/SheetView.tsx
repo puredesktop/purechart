@@ -239,7 +239,8 @@ const StyledCard = styled.div`
   flex-direction: column;
   border-radius: var(--purechart-radius-panel);
   border: 1px solid var(--purechart-border);
-  background: var(--pure-chrome-paper, #fff);
+  min-width: 0;
+  background: var(--pure-chrome-paper, var(--n-sheet));
   overflow: hidden;
   transition: border-color 120ms ease, box-shadow 120ms ease;
   &:hover { border-color: var(--purechart-focus); box-shadow: 0 3px 12px #00000008; }
@@ -343,6 +344,7 @@ const StyledNothing = styled.span`
 
 const StyledCardActions = styled.div`
   display: flex;
+  flex-wrap: wrap;
   gap: var(--purechart-space-xs);
   padding: var(--purechart-space-sm);
   margin-top: auto;
@@ -377,6 +379,11 @@ const StyledSmall = styled.button`
 
   @media (prefers-reduced-motion: reduce) {
     transition: none;
+  }
+
+  @media (pointer: coarse), (max-width: 768px) {
+    min-height: 44px;
+    padding: 0 12px;
   }
 `
 

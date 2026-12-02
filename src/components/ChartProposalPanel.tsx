@@ -32,5 +32,7 @@ const Panel = styled.section`
   ul { padding-left: 16px; } small { display: block; color: var(--purechart-muted); font-size: 11px; }
   button { cursor: pointer; border: 1px solid var(--purechart-border); border-radius: 4px; background: var(--purechart-panel); color: var(--purechart-text); padding: 6px; font: inherit; }
   button:disabled { opacity: .5; cursor: default; }
+  min-width: 0; overflow-wrap: anywhere;
+  @media (pointer: coarse), (max-width: 768px) { button { min-height: 44px; } }
 `
 const Preview = styled.div`background: #fcfcfb; svg { display: block; width: 100%; height: auto; pointer-events: none; }`

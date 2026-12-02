@@ -127,6 +127,10 @@ const StyledActionButton = styled.button<{ $primary?: boolean }>`
   }
 
   ${({ $primary }) => css`${enterprise} && { ${quiet} ${$primary ? primaryLook : ''} }`}
+
+  @media (pointer: coarse), (max-width: 768px) {
+    &&, ${enterprise} &&& { height: auto; min-height: 44px; }
+  }
 `
 
 const StyledFileInput = styled.input`

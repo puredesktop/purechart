@@ -19,6 +19,13 @@ import { PALETTE_DARK, PALETTE_LIGHT } from './palette.generated'
 const NEUTRAL_LIGHT = `--n-ground: #eef0f2; --n-panel: #f6f7f8; --n-sheet: #ffffff; --n-hover: #eef0f2; --n-selected: #e6e8eb; --n-line: #c8ccd2; --n-fence: #e2e5e8; --n-strong: #8d939b; --n-ink: #14171a; --n-soft: #474c54; --n-faint: #666c75; --n-disabled: #8d939b; --n-text-selection: #d3d7dc; --n-btn-line: #c3c8cf; --n-btn-foot: #a7adb5; --n-zebra: rgb(0 0 0 / 0.025);`
 const NEUTRAL_DARK = `--n-ground: #141414; --n-panel: #212121; --n-sheet: #1c1c1c; --n-hover: #262626; --n-selected: #303030; --n-line: #3a3a3a; --n-fence: #2b2b2b; --n-strong: #6e6e6e; --n-ink: #ededed; --n-soft: #c2c2c2; --n-faint: #9c9c9c; --n-disabled: #7d7d7d; --n-text-selection: #4a4a4a; --n-btn-line: #3a3a3a; --n-btn-foot: #5a5a5a; --n-zebra: rgb(255 255 255 / 0.03);`
 
+/**
+ * Sepia surface palette (PureDesktop's warm paper). Declared on :root, where the platform puts its own --platform-colors-*
+ * values, so each neutral resolves to the platform's Sepia token there; ROLES on body then maps the shared variables back
+ * onto these neutrals without clobbering them with white. Accent, status and content colours are unchanged.
+ */
+const NEUTRAL_SEPIA = `--n-ground: var(--platform-colors-bg, #f4ecd8); --n-panel: var(--platform-colors-surface-subtle, #f7f0e1); --n-sheet: var(--platform-colors-surface, #fcf8ef); --n-hover: var(--platform-colors-surface-hover, #f1e8d4); --n-selected: var(--platform-colors-surface-selected, #eadfc6); --n-line: var(--platform-colors-border, #d9cbaf); --n-fence: var(--platform-colors-divider, #e8dcc4); --n-strong: #a8977a; --n-ink: var(--platform-colors-text, #33260f); --n-soft: var(--platform-colors-text-secondary, #5a4a30); --n-faint: var(--platform-colors-text-muted, #7a6a4f); --n-disabled: #a8977a; --n-text-selection: #e6d6b0; --n-btn-line: #d2c3a5; --n-btn-foot: #b9a888; --n-zebra: rgb(90 60 20 / 0.035);`
+
 /** PureChart's colour on everything the frame draws in the app's colour: the wordmark, the desk dot, the main action. */
 const FRAME = `--app-acc: var(--p-text); --app-bg: var(--n-panel); --app-text: var(--p-deep); --app-block: var(--p-deep); --app-primary-fill: var(--p-text); --pure-chrome-accent: var(--p-text); --pure-chrome-on-accent: var(--p-on-text);`
 
@@ -207,6 +214,9 @@ export const ChartLook = createGlobalStyle`
     ${FRAME}
   }
   :root:not([data-platform-theme='dark']) { ${PALETTE_LIGHT} ${NEUTRAL_LIGHT} }
+  /* Sepia: the desk's warm surface palette, on the light side only. */
+  :root[data-platform-surface-palette='sepia']:not([data-platform-theme='dark']),
+  :root[data-theme='sepia']:not([data-platform-theme='dark']) { ${NEUTRAL_SEPIA} }
   :root body { ${ROLES} }
   /* The frame again: the platform names this app's colour on [data-app] too. */
   :root [data-app] { ${FRAME} }
@@ -313,5 +323,62 @@ export const ChartLook = createGlobalStyle`
   :root:root body [class*='SegmentedControl__StyledSegment-'] { height: 28px; border-radius: 3px; background: transparent; color: var(--n-soft); }
   :root:root body [class*='SegmentedControl__StyledSegment-']:hover { background: var(--n-hover); color: var(--n-ink); }
   :root:root body [class*='SegmentedControl__StyledSegment-'][aria-pressed='true'] { ${selectedRow} border-radius: 3px; color: var(--n-ink); font-weight: 600; }
+
+  /* The page never moves sideways when a scrollbar comes and goes, and never scrolls sideways at all. */
+  html { scrollbar-gutter: stable; }
+  html, body { max-width: 100%; overflow-x: clip; }
+
+  /* Touch: on a coarse pointer or a narrow window every shared control is at least 44px to press, and text fields are
+     16px so a phone does not zoom. Desktop keeps its density; inputs sized inline (on-canvas text editors) are left alone. */
+  @media (pointer: coarse), (max-width: 768px) {
+    :root:root body button[class*='Button__StyledButton-']:not([data-purechart-flat], [data-editor-toolbar] *),
+    :root:root body :is([class*='DocumentSwitcher__SecondaryButton-'], [class*='DocumentSwitcher__PrimaryButton-'], [class*='SegmentedControl__StyledSegment-']) { min-height: 44px; height: auto; }
+    :root:root body :is([data-chrome='row'], [data-chrome='list-row']) { min-height: 44px; }
+    :root body :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='hidden'], [type='file']), select):not([style*='font-size']) { min-height: 44px; font-size: 16px; }
+    :root body textarea:not([style*='font-size']) { font-size: 16px; }
+  }
+
+  /* Held in a page (compact-in-room.css), on Sepia: the held surfaces in the desk's warm paper, on the light side only.
+     Each held colour in compact-in-room.css reads one of these first and falls back to its light-dark() pair, so light and
+     dark are exactly as before. Literal values, not --n-*: the sepia --n-* above derive from --platform-colors-*, which
+     the held frame restates, so pointing back would be a cycle. Kept here because compact-in-room.css holds only
+     selectors that start from the frame. */
+  :root[data-platform-surface-palette='sepia']:not([data-platform-theme='dark']),
+  :root[data-theme='sepia']:not([data-platform-theme='dark']) {
+    --purechart-held-sheet: #fcf8ef;
+    --purechart-held-subtle: #f7f0e1;
+    --purechart-held-hover: #f1e8d4;
+    --purechart-held-selected: #eadfc6;
+    --purechart-held-border: #d9cbaf;
+    --purechart-held-line: #e8dcc4;
+    --purechart-held-text: #33260f;
+    --purechart-held-text-secondary: #5a4a30;
+    --purechart-held-text-muted: #7a6a4f;
+  }
+  :root[data-platform-surface-palette='sepia']:not([data-platform-theme='dark']) [data-compact-room],
+  :root[data-theme='sepia']:not([data-platform-theme='dark']) [data-compact-room] {
+    --platform-colors-text: #33260f;
+    --platform-colors-text-secondary: #5a4a30;
+    --platform-colors-text-muted: #7a6a4f;
+    --platform-colors-surface-subtle: #f7f0e1;
+    --platform-colors-surface-selected: #eadfc6;
+  }
+
+  /* Held in a page, touch or a narrow window: the held bar's controls stay pressable. Desktop keeps the 28px density. */
+  @media (pointer: coarse), (max-width: 768px) {
+    [data-compact-room] [data-compact='root'] button[data-chrome='toolbar-select'],
+    [data-compact-room] [data-compact='root'] button[data-chrome='toolbar-select']:hover:not(:disabled),
+    [data-compact-room] [data-compact='root'] nav[aria-label='Editor panels'] button {
+      min-height: 44px;
+      height: auto;
+    }
+    [data-compact-room] [data-compact='root'] button[aria-label='Hide controls'],
+    [data-compact-room] [data-compact='root'] button[aria-label='Show controls'] {
+      width: 44px;
+    }
+    [data-compact-room] [data-compact='root'] [data-chrome='toolbar'] input[aria-label$='name'] {
+      font-size: 16px;
+    }
+  }
 `
 

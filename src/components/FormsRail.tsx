@@ -201,6 +201,10 @@ const StyledEveryForm = styled.button`
     outline: 2px solid var(--purechart-focus);
     outline-offset: 2px;
   }
+
+  @media (pointer: coarse), (max-width: 768px) {
+    min-height: 44px;
+  }
 `
 
 //#endregion

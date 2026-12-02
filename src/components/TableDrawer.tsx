@@ -129,12 +129,17 @@ const StyledBar = styled.button`
   background: transparent;
   color: var(--purechart-text);
   font: inherit;
+  min-width: 0;
   text-align: left;
   cursor: pointer;
 
   &:focus-visible {
     outline: 2px solid var(--purechart-focus);
     outline-offset: 2px;
+  }
+
+  @media (pointer: coarse), (max-width: 768px) {
+    min-height: 44px;
   }
 `
 

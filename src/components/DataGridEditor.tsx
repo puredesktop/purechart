@@ -81,8 +81,9 @@ const Root = styled.div`
   input:focus-visible, button:focus-visible { outline: 2px solid var(--purechart-focus); outline-offset: -2px; }
 `
 const Actions = styled.div`
-  display: flex; align-items: center; gap: 8px; padding: 6px 0;
-  span { color: var(--purechart-muted); font-size: 11px; }
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; min-width: 0;
+  span { flex: 1 1 200px; min-width: 0; color: var(--purechart-muted); font-size: 11px; }
+  @media (pointer: coarse), (max-width: 768px) { button { min-height: 44px; } }
 `
 const Scroll = styled.div`
   max-height: 28vh; overflow: auto;
@@ -94,4 +95,9 @@ const Scroll = styled.div`
   input { box-sizing: border-box; height: 31px; width: 100%; padding: 4px 8px; border: 0; background: transparent; color: var(--purechart-text); font: inherit; }
   input[aria-invalid="true"] { background: #fff0eb; color: #9b281c; box-shadow: inset 0 -2px #c64c32; }
   tbody tr:focus-within { background: var(--pure-chrome-hover); }
+  /* Touch: cells keep their fixed 31px so the windowed rows (ROW_HEIGHT) stay aligned; text is 16px so a phone does not
+     zoom. Beats the shared 44px field rule in ui/look.ts. */
+  @media (pointer: coarse), (max-width: 768px) {
+    ${enterprise} && input { min-height: 0; font-size: 16px; }
+  }
 `

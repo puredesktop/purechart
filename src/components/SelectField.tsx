@@ -60,6 +60,10 @@ const StyledTrigger = styled.button.attrs(fieldChrome)`
     cursor: not-allowed;
     opacity: 0.62;
   }
+
+  @media (pointer: coarse), (max-width: 768px) {
+    min-height: 44px;
+  }
 `
 
 const StyledValue = styled.span`
@@ -120,6 +124,10 @@ const StyledOption = styled.button<{ $selected?: boolean }>`
     outline: 2px solid
       color-mix(in srgb, var(--pure-chrome-accent) 34%, transparent);
     outline-offset: -2px;
+  }
+
+  @media (pointer: coarse), (max-width: 768px) {
+    min-height: 44px;
   }
 `
 

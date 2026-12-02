@@ -7,6 +7,9 @@ html[data-held-in-room]:has([data-compact-room])[data-platform-theme='dark'] {
   --held-scheme: dark;
 }
 
+/* Sepia: the held colours below read --purechart-held-* first, set for Sepia's light side in ui/look.ts (ChartLook), and
+   fall back to their light-dark() pair, so light and dark are exactly as before. */
+
 /* Compact PureChart, held inside a page (useCompactInRoom). The frame carries data-compact-room only then, and every rule
    here starts from it, so with compact off nothing in this file applies. Chrome is hidden, not removed: everything stays
    mounted, so the chart, its history and the agent's tools live on. Full app gives it all back. */
@@ -40,10 +43,10 @@ html[data-held-in-room]:has([data-compact-room])[data-platform-theme='dark'] {
 html[data-held-in-room]:has([data-compact-room]),
 html[data-held-in-room]:has([data-compact-room]) body,
 html[data-held-in-room]:has([data-compact-room]) [data-compact-room] {
-  background: light-dark(#ffffff, #1c1c1c);
+  background: var(--purechart-held-sheet, light-dark(#ffffff, #1c1c1c));
 }
 html[data-held-in-room]:has([data-compact-room]) [data-compact='root'] {
-  --glass-panel: light-dark(#ffffff, #1c1c1c);
+  --glass-panel: var(--purechart-held-sheet, light-dark(#ffffff, #1c1c1c));
 }
 html[data-held-in-room]:has([data-compact-room]) [data-compact='area'],
 html[data-held-in-room]:has([data-compact-room]) [data-controls-hidden='true'] [data-compact='area'] {
@@ -58,39 +61,40 @@ html[data-held-in-room]:has([data-compact-room]) [data-compact='frame'] {
    The chart itself is the user's drawing and keeps its colours; only the chrome around it is calmed. Tokens are set on the
    frame itself so they outrank the White appearance's !important values on the page root. */
 [data-compact-room] {
-  --platform-colors-bg: light-dark(#ffffff, #1c1c1c);
-  --platform-colors-app-viewport: light-dark(#ffffff, #1c1c1c);
-  --platform-colors-surface: light-dark(#ffffff, #1c1c1c);
-  --platform-colors-surface-hover: light-dark(#f5f6f8, #272727);
-  --platform-colors-surface-active: light-dark(#eef0f3, #2c2c2c);
-  --platform-colors-border: light-dark(#dde1e7, #3a3a3a);
-  --platform-colors-border-soft: light-dark(#dde1e7, #3a3a3a);
-  --platform-colors-divider: light-dark(#dde1e7, #3a3a3a);
-  --glass-panel: light-dark(#ffffff, #1c1c1c);
-  --glass-panel-strong: light-dark(#ffffff, #1c1c1c);
-  --glass-well: light-dark(#f5f6f8, #272727);
-  --pure-chrome-sidebar: light-dark(#ffffff, #1c1c1c);
-  --pure-chrome-well: light-dark(#f5f6f8, #272727);
-  --pure-chrome-hover: light-dark(#f5f6f8, #272727);
-  --pure-chrome-selection: light-dark(#eef0f3, #2c2c2c);
-  --pure-chrome-line: light-dark(#dde1e7, #3a3a3a);
-  --pure-chrome-fence: light-dark(#dde1e7, #3a3a3a);
+  --platform-colors-bg: var(--purechart-held-sheet, light-dark(#ffffff, #1c1c1c));
+  --platform-colors-app-viewport: var(--purechart-held-sheet, light-dark(#ffffff, #1c1c1c));
+  --platform-colors-surface: var(--purechart-held-sheet, light-dark(#ffffff, #1c1c1c));
+  --platform-colors-surface-hover: var(--purechart-held-hover, light-dark(#f5f6f8, #272727));
+  --platform-colors-surface-active: var(--purechart-held-selected, light-dark(#eef0f3, #2c2c2c));
+  --platform-colors-border: var(--purechart-held-border, light-dark(#dde1e7, #3a3a3a));
+  --platform-colors-border-soft: var(--purechart-held-line, light-dark(#dde1e7, #3a3a3a));
+  --platform-colors-divider: var(--purechart-held-line, light-dark(#dde1e7, #3a3a3a));
+  --glass-panel: var(--purechart-held-sheet, light-dark(#ffffff, #1c1c1c));
+  --glass-panel-strong: var(--purechart-held-sheet, light-dark(#ffffff, #1c1c1c));
+  --glass-well: var(--purechart-held-hover, light-dark(#f5f6f8, #272727));
+  --pure-chrome-sidebar: var(--purechart-held-sheet, light-dark(#ffffff, #1c1c1c));
+  --pure-chrome-well: var(--purechart-held-hover, light-dark(#f5f6f8, #272727));
+  --pure-chrome-hover: var(--purechart-held-hover, light-dark(#f5f6f8, #272727));
+  --pure-chrome-selection: var(--purechart-held-selected, light-dark(#eef0f3, #2c2c2c));
+  --pure-chrome-line: var(--purechart-held-line, light-dark(#dde1e7, #3a3a3a));
+  --pure-chrome-fence: var(--purechart-held-line, light-dark(#dde1e7, #3a3a3a));
   --pure-chrome-accent: light-dark(#1f3a5f, #98b8e5);
+  /* Words on the solid navy accent: white on it in light, so not a surface. */
   --pure-chrome-on-accent: light-dark(#ffffff, #1c1c1c);
-  background: light-dark(#ffffff, #1c1c1c);
+  background: var(--purechart-held-sheet, light-dark(#ffffff, #1c1c1c));
 }
 html[data-held-in-room]:has([data-compact-room]):not(#_) body {
-  background: light-dark(#ffffff, #1c1c1c) !important;
+  background: var(--purechart-held-sheet, light-dark(#ffffff, #1c1c1c)) !important;
 }
 [data-compact-room] [data-compact='root'] {
   --purechart-radius-control: 3px;
   --purechart-radius-panel: 3px;
   --pure-chrome-radius: 3px;
   --pure-chrome-ui-size: 13px;
-  --purechart-border: light-dark(#cdd1d7, #4a4a4a);
-  --purechart-border-soft: light-dark(#dde1e7, #3a3a3a);
-  --purechart-panel: light-dark(#ffffff, #1c1c1c);
-  --purechart-panel-subtle: light-dark(#ffffff, #1c1c1c);
+  --purechart-border: var(--purechart-held-border, light-dark(#cdd1d7, #4a4a4a));
+  --purechart-border-soft: var(--purechart-held-line, light-dark(#dde1e7, #3a3a3a));
+  --purechart-panel: var(--purechart-held-sheet, light-dark(#ffffff, #1c1c1c));
+  --purechart-panel-subtle: var(--purechart-held-sheet, light-dark(#ffffff, #1c1c1c));
   --glass-blur: none;
 }
 /* One bar, ruled off from the chart below it. */
@@ -98,10 +102,10 @@ html[data-held-in-room]:has([data-compact-room]):not(#_) body {
   margin: 0;
   padding: 6px 12px;
   border: 0;
-  border-bottom: 1px solid light-dark(#dde1e7, #3a3a3a);
+  border-bottom: 1px solid var(--purechart-held-line, light-dark(#dde1e7, #3a3a3a));
   border-radius: 0;
   box-shadow: none;
-  background: light-dark(#ffffff, #1c1c1c);
+  background: var(--purechart-held-sheet, light-dark(#ffffff, #1c1c1c));
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -114,14 +118,14 @@ html[data-held-in-room]:has([data-compact-room]):not(#_) body {
   min-height: 28px;
   height: 28px;
   border-radius: 3px;
-  border: 1px solid light-dark(#cdd1d7, #4a4a4a);
-  background: light-dark(#ffffff, #1c1c1c);
+  border: 1px solid var(--purechart-held-border, light-dark(#cdd1d7, #4a4a4a));
+  background: var(--purechart-held-sheet, light-dark(#ffffff, #1c1c1c));
   box-shadow: none;
   font-size: 12px;
   font-weight: 500;
 }
 [data-compact-room] [data-compact='root'] button[data-chrome='toolbar-select']:hover:not(:disabled) {
-  background: light-dark(#f5f6f8, #272727);
+  background: var(--purechart-held-hover, light-dark(#f5f6f8, #272727));
 }
 [data-compact-room] [data-compact='root'] button[aria-label='Hide controls'],
 [data-compact-room] [data-compact='root'] button[aria-label='Show controls'] {
@@ -133,15 +137,15 @@ html[data-held-in-room]:has([data-compact-room]):not(#_) body {
 /* The controls column: ruled off, its tabs one square segmented control, its fields and buttons 28px with 3px corners. */
 [data-compact-room] [data-compact='root'] [data-chrome='sidebar'] {
   padding-top: 12px;
-  border-right: 1px solid light-dark(#dde1e7, #3a3a3a);
-  background: light-dark(#ffffff, #1c1c1c);
+  border-right: 1px solid var(--purechart-held-line, light-dark(#dde1e7, #3a3a3a));
+  background: var(--purechart-held-sheet, light-dark(#ffffff, #1c1c1c));
 }
 [data-compact-room] [data-compact='root'] nav[aria-label='Editor panels'] {
   padding: 0;
   gap: 0;
-  border: 1px solid light-dark(#cdd1d7, #4a4a4a);
+  border: 1px solid var(--purechart-held-border, light-dark(#cdd1d7, #4a4a4a));
   border-radius: 3px;
-  background: light-dark(#ffffff, #1c1c1c);
+  background: var(--purechart-held-sheet, light-dark(#ffffff, #1c1c1c));
   overflow: hidden;
 }
 [data-compact-room] [data-compact='root'] nav[aria-label='Editor panels'] button {
@@ -155,12 +159,12 @@ html[data-held-in-room]:has([data-compact-room]):not(#_) body {
   background: transparent;
 }
 [data-compact-room] [data-compact='root'] nav[aria-label='Editor panels'] button + button {
-  border-left: 1px solid light-dark(#dde1e7, #3a3a3a);
+  border-left: 1px solid var(--purechart-held-line, light-dark(#dde1e7, #3a3a3a));
 }
 [data-compact-room] [data-compact='root'] nav[aria-label='Editor panels'] button[aria-selected='true'],
 [data-compact-room] [data-compact='root'] nav[aria-label='Editor panels'] button[aria-current='true'],
 [data-compact-room] [data-compact='root'] nav[aria-label='Editor panels'] button[aria-pressed='true'] {
-  background: light-dark(#eef0f3, #2c2c2c);
+  background: var(--purechart-held-selected, light-dark(#eef0f3, #2c2c2c));
   font-weight: 600;
 }
 [data-compact-room] [data-compact='root'] [data-chrome='sidebar'] h2 {
@@ -175,15 +179,18 @@ html[data-held-in-room]:has([data-compact-room]):not(#_) body {
   box-shadow: none;
 }
 [data-compact-room] [data-compact='root'] [data-chrome='sidebar'] textarea {
-  background: light-dark(#ffffff, #1c1c1c);
+  background: var(--purechart-held-sheet, light-dark(#ffffff, #1c1c1c));
 }
 [data-compact-room] [data-chrome='meta'] {
   font-size: 12px;
 }
-/* The chart's sheet is white, with no edge of its own. */
+/* The chart's sheet is white, with no edge of its own. In Sepia the frame around the chart is warm paper; the chart's own
+   page (svg[role='img']) keeps its colours. */
 [data-compact-room] [data-compact='root'] [data-compact='frame'] {
   border: 0;
   border-radius: 0;
   box-shadow: none;
-  background: light-dark(#ffffff, #1c1c1c);
+  background: var(--purechart-held-sheet, light-dark(#ffffff, #1c1c1c));
 }
+
+/* Touch or a narrow window: the held bar's 44px measure lives in ui/look.ts (ChartLook). */

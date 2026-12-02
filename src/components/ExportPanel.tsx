@@ -207,8 +207,10 @@ export function ExportPanel({ session }: { session: ChartSession }) {
 const Panel = ChartPanel
 const DataActions = styled.div`
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  > button { flex: 1; }
+  min-width: 0;
+  > button { flex: 1; min-width: 0; }
 `
 const Figures = styled.section`
   display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--purechart-border);
@@ -216,7 +218,8 @@ const Figures = styled.section`
   ${enterprise} & h4 { font-weight: 600; text-transform: none; letter-spacing: normal; }
   p[data-stale] { color: var(--purechart-warning, #a15c00); }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-  li { display: grid; grid-template-columns: 1fr auto auto; column-gap: 8px; align-items: center; font-size: 13px; }
+  li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 8px; align-items: center; font-size: 13px; }
+  li > span { min-width: 0; overflow-wrap: anywhere; }
   li small { grid-column: 1 / -1; opacity: 0.7; }
   li[data-stale] span::before { content: '●'; margin-right: 6px; color: var(--purechart-warning, #a15c00); }
 `
