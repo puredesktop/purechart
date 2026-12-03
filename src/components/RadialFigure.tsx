@@ -76,6 +76,7 @@ export const RadialFigure = forwardRef<SVGSVGElement, RadialFigureProps>(
               opacity={active && active.key !== slice.key ? 0.35 : 1}
               onMouseEnter={() => setHover(slice.key)}
               data-slice={slice.key}
+              data-pc-series={slice.key}
             >
               <title>{`${slice.key}: ${amount(slice.value)} (${percent(slice.share)})`}</title>
             </path>
@@ -114,6 +115,7 @@ export const RadialFigure = forwardRef<SVGSVGElement, RadialFigureProps>(
               return (
                 <g
                   key={`key-${slice.key}`}
+                  data-pc-series={slice.key}
                   onMouseEnter={() => setHover(slice.key)}
                   onMouseLeave={() => setHover(null)}
                   opacity={active && active.key !== slice.key ? 0.45 : 1}

@@ -162,7 +162,7 @@
               },
               "palette": {
                 "type": "string",
-                "description": "Built-in palette id (science, quiet, meadow, ember, mono) or existing custom palette id."
+                "description": "Built-in palette id (science, purescience-accessible, okabe-ito, paul-tol, quiet, meadow, ember, mono) or existing custom palette id."
               },
               "customPalette": {
                 "type": "object",

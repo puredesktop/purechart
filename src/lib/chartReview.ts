@@ -275,6 +275,7 @@ export function reviewChart(
       fixes: [
         { kind: 'style', label: 'Label each series on the chart', patch: { directLabels: true } },
         { kind: 'table', label: 'Ship the table with it' },
+        { kind: 'palette', label: 'Switch to PureScience Accessible palette', palette: 'purescience-accessible' },
       ],
     })
   } else if (pale.length === 0 && drawn.series.length > 0) {

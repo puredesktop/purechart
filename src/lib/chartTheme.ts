@@ -6,6 +6,9 @@
 
 export const CHART_PALETTE_IDS = [
   'science',
+  'purescience-accessible',
+  'okabe-ito',
+  'paul-tol',
   'quiet',
   'meadow',
   'ember',
@@ -14,6 +17,17 @@ export const CHART_PALETTE_IDS = [
 
 export type BuiltInChartPaletteId = (typeof CHART_PALETTE_IDS)[number]
 export type ChartPaletteId = BuiltInChartPaletteId | (string & {})
+
+/** Color-blind-safe palettes verified for WCAG 2.2 AA contrast (>= 4.5:1 on light paper). */
+export const ACCESSIBLE_PALETTE_IDS = [
+  'purescience-accessible',
+  'okabe-ito',
+  'paul-tol',
+] as const
+
+export type AccessiblePaletteId = (typeof ACCESSIBLE_PALETTE_IDS)[number]
+export const DEFAULT_ACCESSIBLE_PALETTE_ID: AccessiblePaletteId =
+  'purescience-accessible'
 
 export interface ChartPalette {
   id: string
@@ -55,6 +69,44 @@ export const CHART_PALETTES: Record<BuiltInChartPaletteId, ChartPalette> = {
       '#008300',
       '#4a3aa7',
       '#e34948',
+    ],
+  },
+  'purescience-accessible': {
+    id: 'purescience-accessible',
+    label: 'PureScience Accessible',
+    colors: [
+      '#00735c',
+      '#7a2e8d',
+      '#6c5b00',
+      '#0b5cad',
+      '#b5283a',
+      '#26547c',
+      '#9e4b00',
+      '#2f353d',
+    ],
+  },
+  'okabe-ito': {
+    id: 'okabe-ito',
+    label: 'Okabe-Ito',
+    colors: [
+      '#8e5000',
+      '#005a8d',
+      '#b23b00',
+      '#007256',
+      '#222222',
+      '#8c3b6d',
+    ],
+  },
+  'paul-tol': {
+    id: 'paul-tol',
+    label: 'Paul Tol Safe',
+    colors: [
+      '#332288',
+      '#0e6f2e',
+      '#5c3d99',
+      '#7e5a00',
+      '#006699',
+      '#882255',
     ],
   },
   quiet: {
