@@ -129,4 +129,51 @@ describe('Zero-CDN responsive interactive HTML/SVG export', () => {
     expect(result.html).toContain('<desc id="pc-no-table-desc">')
     expect(result.html).not.toContain('<table class="pc-data-table"')
   })
+
+  it('keeps role="img" SVG separate from sibling focusable hit overlay and scopes internal IDs & font CSS', () => {
+    const first = buildInteractiveHtmlExport(table, lineSpec())
+    const second = buildInteractiveHtmlExport(table, lineSpec())
+    expect(first.message).toBeNull()
+    expect(second.message).toBeNull()
+
+    // Unique per-export section IDs so two copied snippets never collide
+    const id1 = /<section id="([^"]+)"/.exec(first.embedSnippet)?.[1]
+    const id2 = /<section id="([^"]+)"/.exec(second.embedSnippet)?.[1]
+    expect(id1).toBeTruthy()
+    expect(id2).toBeTruthy()
+    expect(id1).not.toBe(id2)
+
+    // No unqualified `text { font-family: ... }` `<style>` block inside the inline SVG
+    expect(first.embedSnippet).not.toMatch(/<style>\s*text\s*\{\s*font-family:/i)
+    expect(first.embedSnippet).toContain(`#${id1} .pc-svg text{font-family:`)
+
+    // Separate accessibility subtrees: pc-svg (role="img") has no pc-hit descendants;
+    // sibling pc-hit-overlay holds all focusable controls
+    const svgMatch = /<svg[^>]*class="pc-svg"[\s\S]*?<\/svg>/.exec(first.embedSnippet)
+    const overlayMatch = /<svg[^>]*class="pc-hit-overlay"[\s\S]*?<\/svg>/.exec(first.embedSnippet)
+    expect(svgMatch?.[0]).toContain('role="img"')
+    expect(svgMatch?.[0]).not.toContain('class="pc-hit"')
+    expect(svgMatch?.[0]).toContain('data-pc-series="North"')
+    expect(overlayMatch?.[0]).toContain('role="group"')
+    expect(overlayMatch?.[0]).toContain('class="pc-hit"')
+  })
+
+  it('uses full slice paths for pie/donut hit targets, preserves literal $& labels and small nonzero values', () => {
+    const csv = ['item,amount', '"A $& B",0.0001', '"C",0.0003'].join('\n')
+    const smallTable = parseTable(csv)
+    const pieSpec = defaultSpec('Small shares')
+    pieSpec.chart.type = 'donut'
+    pieSpec.chart.encodings = { x: 'item', y: ['amount'], series: null }
+    pieSpec.chart.style.palette = 'purescience-accessible'
+
+    const res = buildInteractiveHtmlExport(smallTable, pieSpec, { embedId: 'pc-small' })
+    expect(res.message).toBeNull()
+    // Full slice path hit targets
+    expect(res.embedSnippet).toMatch(/<path class="pc-hit"[^>]*d="M/)
+    // Literal $& preserved without injecting </svg>
+    expect(res.embedSnippet).toContain('A $&amp; B')
+    // Small nonzero value 0.0001 preserved in both tooltip payload and fallback table
+    expect(res.embedSnippet).toContain('"formattedValue":"0.0001"')
+    expect(res.embedSnippet).toContain('<td class="pc-num">0.0001</td>')
+  })
 })

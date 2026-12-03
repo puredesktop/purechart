@@ -3,6 +3,8 @@ import type { DataTable } from './dataParse'
 
 export {
   buildInteractiveHtmlExport,
+  summarizeInteractiveGeometry,
+  type InteractiveGeometrySummary,
   type InteractiveHtmlExportOptions,
   type InteractiveHtmlExportResult,
   type InteractivePointPayload,
@@ -12,6 +14,7 @@ export {
   auditChartWcag,
   buildAccessibleDataTableHtml,
   checkWcagContrast,
+  effectiveGraphicOpacity,
   escapeHtml,
   injectAccessibleSvgSemantics,
   type WcagAuditReport,

@@ -20,11 +20,13 @@ import type { DataTable } from './dataParse'
  * Produces a 100% self-contained interactive bundle (standalone HTML file AND
  * embeddable `<section>` snippet) with:
  * - Zero external scripts, zero external stylesheets, zero CDN/font URLs
- * - Responsive `viewBox` SVG scaling
+ * - Responsive `viewBox` SVG scaling with scoped CSS and unique per-export IDs
+ * - Separate accessibility subtrees: named `<svg role="img">` + sibling
+ *   focusable `<svg class="pc-hit-overlay">` interactive data points
  * - Safely escaped inline vanilla JS hover/focus tooltips (zero `innerHTML`)
  * - Roving-tabindex keyboard navigation across data points (Arrow/Home/End/Esc)
- * - Series highlight toggles, WCAG 2.2 `<title>`/`<desc>`/`role="img"`/`aria-labelledby`
- * - Accessible ARIA HTML `<table>` data fallback & `@media print` rules
+ * - Series highlight toggles that visually isolate marks, WCAG 2.2 metadata,
+ *   accessible ARIA HTML `<table>` data fallback & `@media print` rules
  */
 
 export interface InteractiveHtmlExportOptions {
@@ -51,6 +53,7 @@ export interface InteractivePointPayload {
   detail?: string
   kind: 'point' | 'bar' | 'slice'
   rect?: { x: number; y: number; width: number; height: number }
+  slice?: { path: string; cx: number; cy: number }
 }
 
 export interface InteractiveHtmlExportResult {
@@ -67,6 +70,12 @@ export interface InteractiveHtmlExportResult {
   message: string | null
 }
 
+export interface InteractiveGeometrySummary {
+  pointCount: number
+  seriesCount: number
+  message: string | null
+}
+
 function safeJsonForScript(value: unknown): string {
   return JSON.stringify(value)
     .replace(/</g, '\\u003c')
@@ -78,43 +87,21 @@ function safeJsonForScript(value: unknown): string {
 
 function formatNumericValue(value: number, spec: ChartSpec): string {
   const { format, unit } = spec.chart.axes.y
-  const formatted =
-    format === 'plain'
-      ? Number.isInteger(value)
-        ? String(value)
-        : value.toLocaleString('en-US', { maximumFractionDigits: 2 })
-      : formatChartNumber(value, format)
-  return unit ? `${formatted} ${unit}` : formatted
-}
-
-function computeDrawingDims(dims: ChartDims, spec: ChartSpec): ChartDims {
-  const captionLines: string[] = []
-  const maxChars = Math.max(12, Math.floor((dims.width - 128) / 6.5))
-  if (spec.chart.caption.trim()) {
-    for (const paragraph of spec.chart.caption.split('\n')) {
-      let line = ''
-      for (const word of paragraph.split(/\s+/)) {
-        if (line && line.length + word.length + 1 > maxChars) {
-          captionLines.push(line)
-          line = ''
-        }
-        if (word.length > maxChars) {
-          if (line) {
-            captionLines.push(line)
-            line = ''
-          }
-          for (let at = 0; at < word.length; at += maxChars) {
-            captionLines.push(word.slice(at, at + maxChars))
-          }
-        } else {
-          line += `${line ? ' ' : ''}${word}`
-        }
-      }
-      if (line || !paragraph) captionLines.push(line)
+  let formatted: string
+  if (format === 'plain') {
+    if (!Number.isFinite(value)) {
+      formatted = ''
+    } else if (Number.isInteger(value)) {
+      formatted = String(value)
+    } else if (Math.abs(value) > 0 && Math.abs(value) < 0.01) {
+      formatted = String(value)
+    } else {
+      formatted = value.toLocaleString('en-US', { maximumFractionDigits: 4 })
     }
+  } else {
+    formatted = formatChartNumber(value, format)
   }
-  const captionHeight = captionLines.length ? captionLines.length * 17 + 16 : 0
-  return { ...dims, height: Math.max(90, dims.height - captionHeight) }
+  return unit ? `${formatted} ${unit}` : formatted
 }
 
 function collectGeometryPoints(
@@ -129,12 +116,14 @@ function collectGeometryPoints(
 
   if (geometry.radial) {
     const { cx, cy, slices } = geometry.radial
-    for (const slice of slices) {
+    for (let i = 0; i < slices.length; i += 1) {
+      const slice = slices[i]!
       const pct = `${(slice.share * 100).toFixed(slice.share < 0.1 ? 1 : 0)}%`
-      const targetX = Number.isFinite(slice.labelX) ? slice.labelX : cx
-      const targetY = Number.isFinite(slice.labelY) ? slice.labelY : cy
-      const anchorX = offsetX + (cx + targetX) / 2
-      const anchorY = offsetY + (cy + targetY) / 2
+      const insidePt = geometry.series[i]?.points[0]
+      const anchorX =
+        offsetX + (insidePt && Number.isFinite(insidePt.cx) ? insidePt.cx : cx)
+      const anchorY =
+        offsetY + (insidePt && Number.isFinite(insidePt.cy) ? insidePt.cy : cy)
       pointsOut.push({
         idx: pointsOut.length,
         series: slice.key,
@@ -147,6 +136,11 @@ function collectGeometryPoints(
         ...(panelName ? { panel: panelName } : {}),
         detail: `${pct} of total`,
         kind: 'slice',
+        slice: {
+          path: slice.path,
+          cx: Math.round((offsetX + cx) * 10) / 10,
+          cy: Math.round((offsetY + cy) * 10) / 10,
+        },
       })
     }
     return
@@ -206,7 +200,77 @@ function collectGeometryPoints(
   }
 }
 
-function buildHitTargetsSvg(points: readonly InteractivePointPayload[]): string {
+/**
+ * Lightweight count of interactive points & unique series for ExportPanel
+ * metadata without serializing the full HTML document on every UI render.
+ */
+export function summarizeInteractiveGeometry(
+  table: DataTable,
+  spec: ChartSpec,
+  dims: ChartDims = DEFAULT_RENDER_SIZE,
+): InteractiveGeometrySummary {
+  const facets = facetLayout(table, spec, dims)
+  if (facets) {
+    const activePanels = facets.panels.filter(panel => !panel.geometry.empty)
+    if (facets.message || activePanels.length === 0) {
+      return {
+        pointCount: 0,
+        seriesCount: 0,
+        message: facets.message ?? 'No panels to plot.',
+      }
+    }
+    let pointCount = 0
+    const seriesKeys = new Set<string>()
+    for (const panel of activePanels) {
+      if (panel.geometry.radial) {
+        pointCount += panel.geometry.radial.slices.length
+        for (const slice of panel.geometry.radial.slices) seriesKeys.add(slice.key)
+      } else {
+        for (const series of panel.geometry.series) {
+          const count = series.bars.length > 0 ? series.bars.length : series.points.length
+          if (count > 0) {
+            pointCount += count
+            seriesKeys.add(series.key)
+          }
+        }
+      }
+    }
+    return { pointCount, seriesCount: seriesKeys.size, message: null }
+  }
+
+  const geometry = computeChartGeometry(table, spec, dims)
+  if (geometry.empty) {
+    return { pointCount: 0, seriesCount: 0, message: geometry.message }
+  }
+  if (geometry.radial) {
+    return {
+      pointCount: geometry.radial.slices.length,
+      seriesCount: geometry.radial.slices.length,
+      message: null,
+    }
+  }
+  let pointCount = 0
+  const seriesKeys = new Set<string>()
+  for (const series of geometry.series) {
+    const count = series.bars.length > 0 ? series.bars.length : series.points.length
+    if (count > 0) {
+      pointCount += count
+      seriesKeys.add(series.key)
+    }
+  }
+  return { pointCount, seriesCount: seriesKeys.size, message: null }
+}
+
+/**
+ * Build the sibling interactive overlay `<svg>` holding focusable point/bar/slice
+ * controls so they live in a separate accessibility subtree from the `<svg role="img">`
+ * chart image (preventing screen readers from flattening the controls).
+ */
+function buildHitOverlaySvg(
+  points: readonly InteractivePointPayload[],
+  width: number,
+  height: number,
+): string {
   if (points.length === 0) return ''
   const nodes = points.map((pt, index) => {
     const labelParts = [
@@ -220,19 +284,54 @@ function buildHitTargetsSvg(points: readonly InteractivePointPayload[]): string 
     const ariaLabel = escapeHtml(labelParts.join(', '))
     const tabIndex = index === 0 ? '0' : '-1'
     const safeSeries = escapeHtml(pt.series)
+    if (pt.kind === 'slice' && pt.slice) {
+      return `<path class="pc-hit" data-pc-idx="${pt.idx}" data-pc-series="${safeSeries}" d="${escapeHtml(pt.slice.path)}" transform="translate(${pt.slice.cx}, ${pt.slice.cy})" fill="transparent" tabindex="${tabIndex}" role="button" aria-label="${ariaLabel}" />`
+    }
     if (pt.kind === 'bar' && pt.rect) {
       return `<rect class="pc-hit" data-pc-idx="${pt.idx}" data-pc-series="${safeSeries}" x="${pt.rect.x}" y="${pt.rect.y}" width="${pt.rect.width}" height="${pt.rect.height}" fill="transparent" tabindex="${tabIndex}" role="button" aria-label="${ariaLabel}" />`
     }
     return `<circle class="pc-hit" data-pc-idx="${pt.idx}" data-pc-series="${safeSeries}" cx="${pt.cx}" cy="${pt.cy}" r="12" fill="transparent" tabindex="${tabIndex}" role="button" aria-label="${ariaLabel}" />`
   })
-  return `<g class="pc-interactive-layer" aria-label="Interactive data points">${nodes.join('')}<circle class="pc-active-ring" cx="-100" cy="-100" r="6" fill="none" stroke="#1c1a17" stroke-width="2.5" opacity="0" pointer-events="none" /></g>`
+  return `<svg class="pc-hit-overlay" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Interactive chart data points">${nodes.join('')}<circle class="pc-active-ring" cx="-100" cy="-100" r="6" fill="none" stroke="#1c1a17" stroke-width="2.5" opacity="0" pointer-events="none" /></svg>`
+}
+
+/**
+ * Scope internal SVG IDs (`clipPath`, `filter`, etc.) to `embedId` so multiple
+ * independently exported charts embedded on the same host page never collide.
+ */
+function scopeInternalSvgIds(svgMarkup: string, embedId: string): string {
+  const idMap = new Map<string, string>()
+  const prefix = `${embedId}-`
+  const titleId = `${embedId}-title`
+  const descId = `${embedId}-desc`
+
+  let out = svgMarkup.replace(/\sid="([^"]+)"/g, (full, rawId: string) => {
+    if (rawId === titleId || rawId === descId || rawId.startsWith(prefix)) {
+      return full
+    }
+    const scoped = `${prefix}${rawId}`
+    idMap.set(rawId, scoped)
+    return ` id="${scoped}"`
+  })
+
+  if (idMap.size === 0) return out
+
+  out = out.replace(/url\(#([^)]+)\)/g, (full, refId: string) => {
+    const mapped = idMap.get(refId)
+    return mapped ? `url(#${mapped})` : full
+  })
+  out = out.replace(/(\b(?:xlink:)?href=")#([^"]+)"/g, (full, attr: string, refId: string) => {
+    const mapped = idMap.get(refId)
+    return mapped ? `${attr}#${mapped}"` : full
+  })
+  return out
 }
 
 function makeResponsiveSvg(
   svgMarkup: string,
   width: number,
   height: number,
-  hitLayer: string,
+  embedId: string,
 ): string {
   const openEnd = svgMarkup.indexOf('>')
   if (!svgMarkup.startsWith('<svg') || openEnd === -1) return svgMarkup
@@ -245,19 +344,21 @@ function makeResponsiveSvg(
     .replace(/\sstyle="[^"]*"/i, '')
     .replace(/\stabindex="[^"]*"/i, '')
   if (!/\sviewBox=/i.test(openTag)) {
-    openTag = openTag.replace(/>$/, ` viewBox="0 0 ${width} ${height}">`)
+    openTag = openTag.replace(/>$/, () => ` viewBox="0 0 ${width} ${height}">`)
   }
   if (!/\spreserveAspectRatio=/i.test(openTag)) {
-    openTag = openTag.replace(/>$/, ' preserveAspectRatio="xMidYMid meet">')
+    openTag = openTag.replace(/>$/, () => ' preserveAspectRatio="xMidYMid meet">')
   }
   if (!/\sclass=/i.test(openTag)) {
-    openTag = openTag.replace(/>$/, ' class="pc-svg">')
+    openTag = openTag.replace(/>$/, () => ' class="pc-svg">')
   }
-  const rest = svgMarkup.slice(openEnd + 1)
-  const withHits = hitLayer
-    ? rest.replace(/<\/svg>\s*$/, `${hitLayer}</svg>`)
-    : rest
-  return `${openTag}${withHits}`
+  // Strip unqualified `text { font-family: ... }` `<style>` block emitted by
+  // renderChartSvg so inline SVG CSS never leaks onto unrelated host-page SVGs.
+  const rest = svgMarkup
+    .slice(openEnd + 1)
+    .replace(/<style>\s*text\s*\{\s*font-family:[^<]*\}\s*<\/style>/i, '')
+
+  return scopeInternalSvgIds(`${openTag}${rest}`, embedId)
 }
 
 /**
@@ -276,9 +377,11 @@ function buildScopedStyles(scopeSel: string): string {
   return [
     `${s}{--pc-bg:#fcfcfb;--pc-surface:#ffffff;--pc-panel:#f6f7f8;--pc-border:#c8ccd2;--pc-fence:#e2e5e8;--pc-strong:#8d939b;--pc-ink:#14171a;--pc-muted:#474c54;--pc-accent:#00735c;--pc-focus:#0b5cad;color-scheme:light;box-sizing:border-box;width:100%;max-width:100%;min-width:0;margin:0 auto;padding:16px;border:1px solid var(--pc-border);border-radius:0;background:var(--pc-surface);color:var(--pc-ink);font-family:${EMBED_FONT_STACK};font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;-webkit-text-size-adjust:100%;text-size-adjust:100%;overflow-wrap:anywhere;}`,
     `${s} *,${s} *::before,${s} *::after{box-sizing:border-box;}`,
-    // Stage & SVG
+    // Stage & SVG (scoped text font-family + sibling interactive overlay)
     `${s} .pc-stage{position:relative;width:100%;max-width:100%;min-width:0;background:var(--pc-bg);border:1px solid var(--pc-border);border-radius:0;overflow:hidden;}`,
     `${s} .pc-svg{display:block;width:100%;height:auto;max-width:100%;}`,
+    `${s} .pc-svg text{font-family:${EMBED_FONT_STACK};}`,
+    `${s} .pc-hit-overlay{position:absolute;inset:0;display:block;width:100%;height:100%;overflow:visible;}`,
     `${s} .pc-hit{cursor:pointer;outline:none;}`,
     `${s} .pc-hit:focus-visible{stroke:var(--pc-focus);stroke-width:2.5;stroke-dasharray:4 2;fill:rgba(11,92,173,0.12);}`,
     // Tooltip: a crisp hairline card with a light lift, never wider than the stage.
@@ -317,7 +420,7 @@ function buildScopedStyles(scopeSel: string): string {
     `@media (max-width:390px){${s}{padding:10px 8px;border-left:0;border-right:0;}${s} .pc-series-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));}${s} .pc-series-btn{width:100%;}${s} .pc-hint{font-size:11.5px;}${s} .pc-caption{font-size:12.5px;}}`,
     `@media (prefers-reduced-motion:reduce){${s} .pc-tooltip,${s} .pc-series-btn{transition:none;}}`,
     // Print: ink on white, no interactive chrome; the data table prints open where supported.
-    `@media print{${s}{border:0;padding:0;background:#ffffff;color:#000000;font-size:11pt;-webkit-print-color-adjust:exact;print-color-adjust:exact;}${s} .pc-stage{border:0.5pt solid #000000;background:#ffffff;break-inside:avoid;page-break-inside:avoid;}${s} .pc-tooltip,${s} .pc-toolbar,${s} .pc-active-ring,${s} .pc-interactive-layer{display:none!important;}${s} .pc-caption{color:#000000;break-before:avoid;page-break-before:avoid;}${s} .pc-table-details{border-top:0.5pt solid #000000;}${s} .pc-table-details>summary{display:none;}${s} .pc-table-details::details-content{content-visibility:visible;display:block;}${s} .pc-table-scroll{overflow:visible;border:0;}${s} .pc-data-table{font-size:9.5pt;}${s} .pc-data-table thead{display:table-header-group;}${s} .pc-data-table tr{break-inside:avoid;page-break-inside:avoid;}${s} .pc-data-table thead th,${s} .pc-data-table tbody tr:nth-child(even)>*{background:#ffffff;}${s} .pc-data-table th,${s} .pc-data-table td{border-color:#444444;color:#000000;}}`,
+    `@media print{${s}{border:0;padding:0;background:#ffffff;color:#000000;font-size:11pt;-webkit-print-color-adjust:exact;print-color-adjust:exact;}${s} .pc-stage{border:0.5pt solid #000000;background:#ffffff;break-inside:avoid;page-break-inside:avoid;}${s} .pc-tooltip,${s} .pc-toolbar,${s} .pc-active-ring,${s} .pc-hit-overlay{display:none!important;}${s} .pc-caption{color:#000000;break-before:avoid;page-break-before:avoid;}${s} .pc-table-details{border-top:0.5pt solid #000000;}${s} .pc-table-details>summary{display:none;}${s} .pc-table-details::details-content{content-visibility:visible;display:block;}${s} .pc-table-scroll{overflow:visible;border:0;}${s} .pc-data-table{font-size:9.5pt;}${s} .pc-data-table thead{display:table-header-group;}${s} .pc-data-table tr{break-inside:avoid;page-break-inside:avoid;}${s} .pc-data-table thead th,${s} .pc-data-table tbody tr:nth-child(even)>*{background:#ffffff;}${s} .pc-data-table th,${s} .pc-data-table td{border-color:#444444;color:#000000;}}`,
   ].join('\n')
 }
 
@@ -331,12 +434,14 @@ function buildInteractiveScript(embedId: string): string {
   var payload;
   try { payload = JSON.parse(dataEl.textContent || '{}'); } catch (e) { return; }
   var points = Array.isArray(payload.points) ? payload.points : [];
-  var svg = root.querySelector('svg.pc-svg');
+  var chartSvg = root.querySelector('svg.pc-svg');
+  var overlaySvg = root.querySelector('svg.pc-hit-overlay');
   var stage = root.querySelector('.pc-stage');
   var tooltip = root.querySelector('.pc-tooltip');
   var live = root.querySelector('.pc-live');
-  var ring = svg ? svg.querySelector('.pc-active-ring') : null;
-  var hits = svg ? Array.prototype.slice.call(svg.querySelectorAll('.pc-hit')) : [];
+  var ring = overlaySvg ? overlaySvg.querySelector('.pc-active-ring') : null;
+  var hits = overlaySvg ? Array.prototype.slice.call(overlaySvg.querySelectorAll('.pc-hit')) : [];
+  var marks = chartSvg ? Array.prototype.slice.call(chartSvg.querySelectorAll('[data-pc-series]')) : [];
   var seriesBtns = Array.prototype.slice.call(root.querySelectorAll('.pc-series-btn'));
   var activeSeries = null;
   var activeIdx = -1;
@@ -351,7 +456,7 @@ function buildInteractiveScript(embedId: string): string {
   }
 
   function renderTooltip(pt) {
-    if (!tooltip || !stage || !svg) return;
+    if (!tooltip || !stage || !chartSvg) return;
     while (tooltip.firstChild) tooltip.removeChild(tooltip.firstChild);
 
     var head = document.createElement('div');
@@ -375,7 +480,7 @@ function buildInteractiveScript(embedId: string): string {
     val.textContent = pt.detail ? (pt.formattedValue + ' (' + pt.detail + ')') : pt.formattedValue;
     tooltip.appendChild(val);
 
-    var vb = (svg.getAttribute('viewBox') || '').trim().split(/\\s+/).map(Number);
+    var vb = (chartSvg.getAttribute('viewBox') || '').trim().split(/\\s+/).map(Number);
     var vbW = vb[2] || payload.width || 900;
     var vbH = vb[3] || payload.height || 540;
     var stageRect = stage.getBoundingClientRect();
@@ -466,6 +571,10 @@ function buildInteractiveScript(embedId: string): string {
       seriesBtns.forEach(function(b) {
         b.setAttribute('aria-pressed', b.getAttribute('data-pc-series') === activeSeries ? 'true' : 'false');
       });
+      marks.forEach(function(el) {
+        var match = !activeSeries || el.getAttribute('data-pc-series') === activeSeries;
+        el.style.opacity = match ? '' : '0.16';
+      });
       hits.forEach(function(el) {
         var match = !activeSeries || el.getAttribute('data-pc-series') === activeSeries;
         el.style.pointerEvents = match ? 'auto' : 'none';
@@ -483,6 +592,14 @@ function buildInteractiveScript(embedId: string): string {
 }
 
 let embedSequence = 0
+
+function generateUniqueEmbedId(): string {
+  const randomPart =
+    typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 8)
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  return `purechart-${randomPart}-${++embedSequence}`
+}
 
 /**
  * Build a zero-CDN, responsive, WCAG 2.2 accessible interactive HTML+SVG export
@@ -506,15 +623,24 @@ export function buildInteractiveHtmlExport(
         }
       : spec
 
-  const rendered = renderChartSvg(table, effectiveSpec, {
+  // HTML export renders the caption as responsive HTML below the chart, so
+  // omit the duplicate SVG text caption to avoid doubling it.
+  const svgSpec: ChartSpec = effectiveSpec.chart.caption.trim()
+    ? {
+        ...effectiveSpec,
+        chart: { ...effectiveSpec.chart, caption: '' },
+      }
+    : effectiveSpec
+
+  const rendered = renderChartSvg(table, svgSpec, {
     width,
     height,
     background: options.background,
   })
 
-  const drawingDims = computeDrawingDims({ width, height }, effectiveSpec)
-  const facets = facetLayout(table, effectiveSpec, drawingDims)
-  const geometry = computeChartGeometry(table, effectiveSpec, drawingDims)
+  const drawingDims: ChartDims = { width, height }
+  const facets = facetLayout(table, svgSpec, drawingDims)
+  const geometry = facets ? null : computeChartGeometry(table, svgSpec, drawingDims)
 
   const wcagBackground =
     typeof options.background === 'string' && options.background.trim()
@@ -522,7 +648,8 @@ export function buildInteractiveHtmlExport(
       : CHART_SURFACE
   const wcag = auditChartWcag(table, effectiveSpec, {
     background: wcagBackground,
-    geometry: facets ? undefined : geometry,
+    facets,
+    geometry: geometry ?? undefined,
     altDescription: options.altDescription,
   })
 
@@ -553,7 +680,7 @@ export function buildInteractiveHtmlExport(
         points,
       )
     }
-  } else {
+  } else if (geometry) {
     collectGeometryPoints(geometry, effectiveSpec, 0, 0, undefined, points)
   }
 
@@ -565,7 +692,7 @@ export function buildInteractiveHtmlExport(
     uniqueSeries.push({ key: pt.series, color: pt.color })
   }
 
-  const rawId = options.embedId ?? `purechart-embed-${++embedSequence}`
+  const rawId = options.embedId ?? generateUniqueEmbedId()
   const embedId = rawId.replace(/[^a-zA-Z0-9_-]/g, '') || 'purechart-embed'
 
   const accessibleSvg = injectAccessibleSvgSemantics(rendered.svg, {
@@ -573,8 +700,8 @@ export function buildInteractiveHtmlExport(
     description: wcag.altDescription,
     idPrefix: embedId,
   })
-  const hitLayer = buildHitTargetsSvg(points)
-  const responsiveSvg = makeResponsiveSvg(accessibleSvg, width, height, hitLayer)
+  const responsiveSvg = makeResponsiveSvg(accessibleSvg, width, height, embedId)
+  const hitOverlaySvg = buildHitOverlaySvg(points, width, height)
 
   const seriesButtonsHtml =
     uniqueSeries.length > 1
@@ -619,6 +746,7 @@ export function buildInteractiveHtmlExport(
 <style>${styles}</style>
 <div class="pc-stage">
 ${responsiveSvg}
+${hitOverlaySvg}
 <div class="pc-tooltip" role="tooltip" data-open="false" aria-hidden="true"></div>
 <div class="pc-live pc-sr-only" aria-live="polite" aria-atomic="true"></div>
 </div>

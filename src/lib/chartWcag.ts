@@ -1,9 +1,11 @@
 import {
   CONTRAST_MIN,
   CONTRAST_TEXT_MIN,
+  compositeColorOver,
   contrastRatio,
   isHexColor,
 } from './chartColorMath'
+import { facetLayout, type FacetLayout } from './chartFacet'
 import { chartDescription } from './chartFindings'
 import { computeChartGeometry, type ChartGeometry } from './chartLayout'
 import { CHART_SURFACE } from './chartReview'
@@ -56,6 +58,7 @@ export interface WcagAuditReport {
 export interface AuditChartWcagOptions {
   background?: string | null
   geometry?: ChartGeometry
+  facets?: FacetLayout | null
   altDescription?: string
 }
 
@@ -66,6 +69,20 @@ const BAR_FORMS: ReadonlySet<ChartType> = new Set([
   'histogram',
   'horizontal-bar',
 ])
+
+/**
+ * Effective fill/stroke opacity drawn by `ChartCanvas` / `RadialFigure` for
+ * each chart type so contrast is measured against the rendered pixel colour,
+ * not an uncomposited opaque swatch.
+ */
+export function effectiveGraphicOpacity(type: ChartType): number {
+  if (BAR_FORMS.has(type)) return 0.68
+  if (type === 'bubble') return 0.55
+  if (type === 'scatter') return 0.82
+  if (type === 'lollipop') return 0.86
+  if (type === 'area') return 0.9
+  return 1
+}
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100
@@ -88,18 +105,23 @@ export function checkWcagContrast(params: {
   role: WcagRole
   foreground: string
   background: string
+  opacity?: number
 }): WcagContrastCheck {
   const required =
     params.role === 'graphic' ? CONTRAST_MIN : CONTRAST_TEXT_MIN
   const criterion = params.role === 'graphic' ? '1.4.11' : '1.4.3'
-  const fg = isHexColor(params.foreground) ? params.foreground : CHART_INK
+  const rawFg = isHexColor(params.foreground) ? params.foreground : CHART_INK
   const bg = isHexColor(params.background) ? params.background : CHART_SURFACE
+  const opacity = params.opacity ?? 1
+  const fg = opacity < 1 ? compositeColorOver(rawFg, bg, opacity) : rawFg
   const rawRatio = contrastRatio(fg, bg)
   const ratio = round2(rawRatio)
   const passes = rawRatio >= required
   const kindLabel =
     params.role === 'graphic'
-      ? 'non-text mark'
+      ? opacity < 1
+        ? `non-text mark (${Math.round(opacity * 100)}% opacity)`
+        : 'non-text mark'
       : 'text label'
   const message = passes
     ? `${params.target} (${kindLabel}) passes WCAG 2.2 SC ${criterion} at ${ratio.toFixed(2)}:1 (≥ ${required.toFixed(1)}:1).`
@@ -119,9 +141,31 @@ export function checkWcagContrast(params: {
   }
 }
 
+function buildFacetAltDescription(
+  facets: FacetLayout,
+  spec: ChartSpec,
+): string {
+  const form = spec.chart.type.replace(/-/g, ' ')
+  const title = spec.title.trim()
+  const activePanels = facets.panels.filter(panel => !panel.geometry.empty)
+  const parts: string[] = [
+    `${form.charAt(0).toUpperCase()}${form.slice(1)} chart split into ${activePanels.length} ${activePanels.length === 1 ? 'panel' : 'panels'} by ${spec.chart.facet.column ?? 'group'}.`,
+  ]
+  if (title) parts.push(`${title}.`)
+  const panelNames = activePanels.slice(0, 6).map(panel => panel.value)
+  if (panelNames.length > 0) {
+    parts.push(
+      `Panels: ${panelNames.join(', ')}${activePanels.length > 6 ? `, and ${activePanels.length - 6} more` : ''}.`,
+    )
+  }
+  parts.push('Table follows.')
+  return parts.join(' ')
+}
+
 /**
  * Audit a chart against WCAG 2.2 contrast criteria:
- * - SC 1.4.11 (Non-text Contrast): >= 3.0:1 for every series graphical mark
+ * - SC 1.4.11 (Non-text Contrast): >= 3.0:1 for every rendered series mark
+ *   composited at its actual renderer opacity
  * - SC 1.4.3 (Contrast Minimum): >= 4.5:1 for title, axis/tick labels, and
  *   direct series text labels when drawn in the series hue
  */
@@ -134,9 +178,14 @@ export function auditChartWcag(
     options.background && isHexColor(options.background)
       ? options.background
       : CHART_SURFACE
-  const geometry =
-    options.geometry ??
-    computeChartGeometry(table, spec, { width: 900, height: 540 })
+  const facets =
+    options.facets !== undefined
+      ? options.facets
+      : facetLayout(table, spec, { width: 900, height: 540 })
+  const geometry = facets
+    ? null
+    : (options.geometry ??
+      computeChartGeometry(table, spec, { width: 900, height: 540 }))
 
   const checks: WcagContrastCheck[] = []
 
@@ -160,15 +209,35 @@ export function auditChartWcag(
     }),
   )
 
+  const markOpacity = effectiveGraphicOpacity(spec.chart.type)
   const usesDirectSeriesLabels =
+    !facets &&
     spec.chart.style.directLabels &&
     !BAR_FORMS.has(spec.chart.type) &&
-    !geometry.radial &&
+    !(geometry?.radial) &&
     (spec.chart.presentation?.legend ?? 'auto') !== 'right'
 
-  const seriesEntries = geometry.radial
-    ? geometry.radial.slices.map(slice => ({ key: slice.key, color: slice.color }))
-    : geometry.series.map(series => ({ key: series.key, color: series.color }))
+  const seriesEntries: Array<{ key: string; color: string }> = []
+  if (facets) {
+    const seen = new Set<string>()
+    for (const panel of facets.panels) {
+      if (panel.geometry.empty) continue
+      const panelItems = panel.geometry.radial
+        ? panel.geometry.radial.slices.map(slice => ({ key: slice.key, color: slice.color }))
+        : panel.geometry.series.map(series => ({ key: series.key, color: series.color }))
+      for (const item of panelItems) {
+        const sig = `${item.key}\0${item.color}`
+        if (seen.has(sig)) continue
+        seen.add(sig)
+        seriesEntries.push(item)
+      }
+    }
+  } else if (geometry) {
+    const items = geometry.radial
+      ? geometry.radial.slices.map(slice => ({ key: slice.key, color: slice.color }))
+      : geometry.series.map(series => ({ key: series.key, color: series.color }))
+    seriesEntries.push(...items)
+  }
 
   for (const [index, entry] of seriesEntries.entries()) {
     checks.push(
@@ -178,6 +247,7 @@ export function auditChartWcag(
         role: 'graphic',
         foreground: entry.color,
         background,
+        opacity: markOpacity,
       }),
     )
     if (usesDirectSeriesLabels) {
@@ -203,7 +273,9 @@ export function auditChartWcag(
   const passes = issues.length === 0
 
   const altTitle = spec.title.trim() || 'PureChart figure'
-  const autoDesc = chartDescription(table, spec, geometry)
+  const autoDesc = facets
+    ? buildFacetAltDescription(facets, spec)
+    : chartDescription(table, spec, geometry ?? undefined)
   const altDescription = options.altDescription?.trim() || autoDesc
 
   const summary = passes
@@ -264,9 +336,9 @@ function setSvgAttribute(openTag: string, name: string, value: string): string {
   const escaped = escapeHtml(value)
   const attrRe = new RegExp(`\\s${name}\\s*=\\s*(?:"[^"]*"|'[^']*')`, 'i')
   if (attrRe.test(openTag)) {
-    return openTag.replace(attrRe, ` ${name}="${escaped}"`)
+    return openTag.replace(attrRe, () => ` ${name}="${escaped}"`)
   }
-  return openTag.replace(/>$/, ` ${name}="${escaped}">`)
+  return openTag.replace(/>$/, () => ` ${name}="${escaped}">`)
 }
 
 function removeSvgAttribute(openTag: string, name: string): string {
@@ -306,10 +378,7 @@ function formatTableCell(value: unknown): string {
   if (value === null || value === undefined) return ''
   if (value instanceof Date) return value.toISOString().slice(0, 10)
   if (typeof value === 'number') {
-    if (!Number.isFinite(value)) return ''
-    return Number.isInteger(value)
-      ? String(value)
-      : value.toLocaleString('en-US', { maximumFractionDigits: 3 })
+    return Number.isFinite(value) ? String(value) : ''
   }
   return String(value)
 }

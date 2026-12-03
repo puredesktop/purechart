@@ -4,9 +4,11 @@ import { styled } from 'styled-components'
 import type { ChartSession } from '../hooks/useChartSession'
 import { renderChartSvg } from '../lib/chartRender'
 import {
+  auditChartWcag,
   buildInteractiveHtmlExport,
   serializeTableCsv,
   serializeTableJson,
+  summarizeInteractiveGeometry,
   svgToPngBytes,
 } from '../lib/chartExport'
 import { CVD_SVG_MATRICES, type ColorVision } from '../lib/chartColorMath'
@@ -120,9 +122,37 @@ export function ExportPanel({ session }: { session: ChartSession }) {
         : null,
     [session.table, previewSpec, width, height, transparent, valid],
   )
-  const interactiveBundle = useMemo(
+  const wcag = useMemo(
     () =>
       valid
+        ? auditChartWcag(session.table, previewSpec, {
+            background: transparent ? null : undefined,
+          })
+        : null,
+    [session.table, previewSpec, transparent, valid],
+  )
+  const webSummary = useMemo(
+    () =>
+      valid
+        ? summarizeInteractiveGeometry(session.table, previewSpec, {
+            width,
+            height,
+          })
+        : null,
+    [session.table, previewSpec, width, height, valid],
+  )
+  const buildWebBundle = () =>
+    buildInteractiveHtmlExport(session.table, session.spec, {
+      width,
+      height,
+      background: transparent ? null : undefined,
+      palette,
+      altDescription: customAltText ?? undefined,
+      includeDataTable,
+    })
+  const interactivePreviewBundle = useMemo(
+    () =>
+      showInteractivePreview && valid
         ? buildInteractiveHtmlExport(session.table, session.spec, {
             width,
             height,
@@ -133,6 +163,7 @@ export function ExportPanel({ session }: { session: ChartSession }) {
           })
         : null,
     [
+      showInteractivePreview,
       session.table,
       session.spec,
       width,
@@ -144,16 +175,33 @@ export function ExportPanel({ session }: { session: ChartSession }) {
       valid,
     ],
   )
-  const wcag = interactiveBundle?.wcag ?? null
 
   const applyAccessiblePalette = (paletteId: string, label: string) => {
     setPalette('source')
     session.setPalette(paletteId)
-    setFeedback({
-      tone: 'status',
-      scope: 'wcag',
-      message: `Switched palette to ${label} (WCAG 2.2 AA verified).`,
+    const nextSpec = {
+      ...session.spec,
+      chart: {
+        ...session.spec.chart,
+        style: { ...session.spec.chart.style, palette: paletteId },
+      },
+    }
+    const verified = auditChartWcag(session.table, nextSpec, {
+      background: transparent ? null : undefined,
     })
+    if (verified.passes) {
+      setFeedback({
+        tone: 'status',
+        scope: 'wcag',
+        message: `Switched palette to ${label} (WCAG 2.2 AA verified).`,
+      })
+    } else {
+      setFeedback({
+        tone: 'alert',
+        scope: 'wcag',
+        message: `Switched palette to ${label}, but ${verified.issues.length} contrast ${verified.issues.length === 1 ? 'issue remains' : 'issues remain'} — facet by a category or fold extra series into Other.`,
+      })
+    }
   }
 
   const exporting = async (format: 'svg' | 'png') => {
@@ -172,24 +220,33 @@ export function ExportPanel({ session }: { session: ChartSession }) {
     }
   }
   const downloadInteractiveHtml = () => {
-    if (!interactiveBundle || interactiveBundle.message || !valid) return
+    if (!valid || webSummary?.message) return
+    const bundle = buildWebBundle()
+    if (bundle.message) {
+      setFeedback({ tone: 'alert', scope: 'web', message: bundle.message })
+      return
+    }
     const fileName = `${safeStem(session.spec.title)}-interactive.html`
-    triggerDownload(fileName, interactiveBundle.html, 'text/html;charset=utf-8')
+    triggerDownload(fileName, bundle.html, 'text/html;charset=utf-8')
     setFeedback({
       tone: 'status',
       scope: 'web',
-      message: `Downloaded self-contained ${fileName} (zero CDN, ${interactiveBundle.pointCount} interactive points).`,
+      message: `Downloaded self-contained ${fileName} (zero CDN, ${bundle.pointCount} interactive points).`,
     })
   }
   const copyEmbedSnippet = async () => {
-    if (!interactiveBundle || interactiveBundle.message || !valid) return
+    if (!valid || webSummary?.message) return
     setBusy(true)
     setFeedback(null)
     try {
       if (!navigator.clipboard?.writeText) {
         throw new Error('Copying embed snippets to the clipboard is not supported in this browser.')
       }
-      await navigator.clipboard.writeText(interactiveBundle.embedSnippet)
+      const bundle = buildWebBundle()
+      if (bundle.message) {
+        throw new Error(bundle.message)
+      }
+      await navigator.clipboard.writeText(bundle.embedSnippet)
       setFeedback({
         tone: 'status',
         scope: 'web',
@@ -259,7 +316,7 @@ export function ExportPanel({ session }: { session: ChartSession }) {
     palette === 'monochrome' ? 'mono' : session.spec.chart.style.palette
   const altTextValue = customAltText ?? wcag?.altDescription ?? ''
   const visionLabel = VISION_OPTIONS.find(option => option.id === visionMode)?.label ?? ''
-  const webBlocked = busy || !valid || !!interactiveBundle?.message
+  const webBlocked = busy || !valid || !!webSummary?.message
   const staticBlocked = busy || !valid || !!preview?.message
   const feedbackFor = (scope: FeedbackScope) =>
     feedback?.scope === scope ? (
@@ -408,11 +465,11 @@ export function ExportPanel({ session }: { session: ChartSession }) {
       <p>
         Self-contained responsive HTML + SVG with hover &amp; keyboard tooltips, series filter, ARIA data table, and print CSS — zero external scripts or stylesheets.
       </p>
-      {interactiveBundle && !interactiveBundle.message ? (
+      {webSummary && !webSummary.message ? (
         <MetaLine>
-          <span><Num>{interactiveBundle.pointCount}</Num> interactive points</span>
-          <span><Num>{interactiveBundle.seriesCount}</Num> series</span>
-          <span><Num>{interactiveBundle.width} × {interactiveBundle.height}</Num> viewBox</span>
+          <span><Num>{webSummary.pointCount}</Num> interactive points</span>
+          <span><Num>{webSummary.seriesCount}</Num> series</span>
+          <span><Num>{width} × {height}</Num> viewBox</span>
         </MetaLine>
       ) : null}
       <label>
@@ -441,17 +498,17 @@ export function ExportPanel({ session }: { session: ChartSession }) {
       </ActionRow>
       <WideButton
         type="button"
-        disabled={!valid || !!interactiveBundle?.message}
+        disabled={!valid || !!webSummary?.message}
         aria-expanded={showInteractivePreview}
         onClick={() => setShowInteractivePreview(open => !open)}
       >
         {showInteractivePreview ? 'Hide interactive preview' : 'Preview interactive bundle'}
       </WideButton>
-      {showInteractivePreview && interactiveBundle && !interactiveBundle.message ? (
+      {showInteractivePreview && interactivePreviewBundle && !interactivePreviewBundle.message ? (
         <InteractiveFrame
           title="Interactive HTML export preview"
           sandbox="allow-scripts"
-          srcDoc={interactiveBundle.html}
+          srcDoc={interactivePreviewBundle.html}
         />
       ) : null}
       {feedbackFor('web')}

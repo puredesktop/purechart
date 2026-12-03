@@ -146,6 +146,76 @@ describe('WCAG 2.2 chart audit & 1-click palette auto-fix', () => {
     expect(report.passes).toBe(false)
     expect(report.issues.some(i => i.id === 'text-title' && i.role === 'text')).toBe(true)
   })
+
+  it('audits rendered bar marks at 68% fill opacity so pale bars fail SC 1.4.11 and auto-fix clears them', () => {
+    const barCsv = ['country,pct', 'Iceland,99', 'Norway,98'].join('\n')
+    const barTable = parseTable(barCsv)
+    const barSpec = defaultSpec('Renewable share')
+    barSpec.chart.type = 'bar'
+    barSpec.chart.encodings = { x: 'country', y: ['pct'], series: null }
+    barSpec.chart.style.palette = 'science'
+
+    // #2a78d6 at 68% fillOpacity over #fcfcfb composites to ~2.58:1 (< 3.0:1)
+    const before = auditChartWcag(barTable, barSpec)
+    expect(before.passes).toBe(false)
+    expect(before.graphicPassed).toBe(false)
+    expect(before.issues.some(i => i.role === 'graphic' && i.ratio < 3)).toBe(true)
+
+    const fixed = applyWcagPaletteAutoFix(barSpec)
+    const after = auditChartWcag(barTable, fixed)
+    expect(after.passes).toBe(true)
+    expect(after.graphicPassed).toBe(true)
+  })
+
+  it('verifies every accessible palette at FULL advertised capacity against WCAG 2.2 AND Second Look CVD floors', () => {
+    for (const id of ACCESSIBLE_PALETTE_IDS) {
+      const palette = CHART_PALETTES[id]
+      const rows = ['month,series,value']
+      for (let i = 0; i < palette.colors.length; i += 1) {
+        rows.push(`2026-01,S${i + 1},${10 + i * 5}`)
+        rows.push(`2026-02,S${i + 1},${14 + i * 5}`)
+      }
+      const fullTable = parseTable(rows.join('\n'))
+      const lineSpec = makeLineSpec(id, true)
+      lineSpec.chart.encodings = { x: 'month', y: ['value'], series: 'series' }
+
+      const wcag = auditChartWcag(fullTable, lineSpec)
+      expect(wcag.passes).toBe(true)
+
+      const review = reviewChart(fullTable, lineSpec)
+      expect(review.findings.filter(f => f.severity === 'blocking')).toHaveLength(0)
+      expect(review.colour.worstNormal).toBeGreaterThanOrEqual(15)
+      expect(review.colour.worstCvd).toBeGreaterThanOrEqual(8)
+
+      // Also clears bar 68% opacity across every slot
+      const barSpec = makeLineSpec(id, false)
+      barSpec.chart.type = 'grouped-bar'
+      barSpec.chart.encodings = { x: 'month', y: ['value'], series: 'series' }
+      expect(auditChartWcag(fullTable, barSpec).passes).toBe(true)
+    }
+  })
+
+  it('audits and describes rendered facet panels when a pie is faceted by its series column', () => {
+    const csv = [
+      'group,category,amount',
+      'Q1,Alpha,40',
+      'Q1,Beta,60',
+      'Q2,Alpha,55',
+      'Q2,Beta,45',
+    ].join('\n')
+    const facetTable = parseTable(csv)
+    const spec = defaultSpec('Quarterly mix')
+    spec.chart.type = 'pie'
+    spec.chart.encodings = { x: 'category', y: ['amount'], series: 'group' }
+    spec.chart.facet = { column: 'group', columns: 0 }
+    spec.chart.style.palette = 'purescience-accessible'
+
+    const report = auditChartWcag(facetTable, spec)
+    expect(report.passes).toBe(true)
+    expect(report.checks.some(c => c.role === 'graphic' && c.target === 'Alpha')).toBe(true)
+    expect(report.altDescription).toContain('2 panels')
+    expect(report.altDescription).not.toContain('Clear Series')
+  })
 })
 
 describe('semantic SVG metadata & ARIA HTML data table fallback', () => {

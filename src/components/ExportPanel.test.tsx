@@ -100,4 +100,49 @@ describe('ExportPanel WCAG 2.2 & Zero-CDN interactive export UI', () => {
       container.remove()
     }
   })
+
+  it('reports remaining overflow issues honestly when switching palette on a 9-series chart', async () => {
+    const rows = ['month,series,val']
+    for (let i = 1; i <= 9; i += 1) {
+      rows.push(`2026-01,S${i},${i * 10}`)
+      rows.push(`2026-02,S${i},${i * 12}`)
+    }
+    const nineTable = parseTable(rows.join('\n'))
+    const nineSpec = defaultSpec('Nine series')
+    nineSpec.chart.type = 'line'
+    nineSpec.chart.encodings = { x: 'month', y: ['val'], series: 'series' }
+    nineSpec.chart.style.palette = 'science'
+    nineSpec.chart.style.directLabels = true
+
+    const setPalette = vi.fn()
+    const session = {
+      spec: nineSpec,
+      table: nineTable,
+      figures: [],
+      staleFigures: [],
+      orphanedFigures: [],
+      setPalette,
+      exportSvg: vi.fn(async () => null),
+      exportPng: vi.fn(async () => null),
+      rerenderFigures: vi.fn(async () => 0),
+      forgetFigure: vi.fn(async () => undefined),
+    } as unknown as ChartSession
+
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    try {
+      await act(async () => root.render(<ExportPanel session={session} />))
+      const autoFixBtn = [...container.querySelectorAll('button')].find(btn =>
+        btn.textContent?.includes('Auto-fix with PureScience Accessible palette'),
+      )!
+      await act(async () => autoFixBtn.click())
+      expect(setPalette).toHaveBeenCalledWith('purescience-accessible')
+      expect(container.textContent).not.toContain('WCAG 2.2 AA verified')
+      expect(container.textContent).toContain('facet by a category or fold extra series into Other')
+    } finally {
+      await act(async () => root.unmount())
+      container.remove()
+    }
+  })
 })

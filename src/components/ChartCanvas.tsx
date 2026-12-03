@@ -530,7 +530,7 @@ export const ChartCanvas = forwardRef<SVGSVGElement, ChartCanvasProps>(
             const position = spec.chart.presentation?.legend ?? 'auto'
             const x = position === 'right' ? plot.right + 20 : plot.left
             const y = position === 'bottom' ? plot.bottom + 62 + index * 20 : position === 'right' ? plot.top + index * 20 : 44 + index * 20
-            return <g key={`legend-${s.key}`} aria-label={`Series: ${s.key}`}>
+            return <g key={`legend-${s.key}`} data-pc-series={s.key} aria-label={`Series: ${s.key}`}>
               <rect x={x} y={y - 9} width={10} height={10} fill={s.color} />
               <text x={x + 18} y={y} fontSize={CHART_AXIS_FONT_SIZE} fill={CHART_INK}>{s.key}</text>
             </g>
@@ -706,7 +706,7 @@ export const ChartCanvas = forwardRef<SVGSVGElement, ChartCanvasProps>(
             })`}
           >
             {series.map(s => (
-              <g key={s.key} opacity={seriesOpacity(s.key)}>
+              <g key={s.key} data-pc-series={s.key} opacity={seriesOpacity(s.key)}>
                 {barLike &&
                   s.bars.map((bar, i) => (
                     <g key={`bar-${i}`}>
@@ -884,7 +884,7 @@ export const ChartCanvas = forwardRef<SVGSVGElement, ChartCanvasProps>(
           }
           const lineHeight = CHART_LABEL_FONT_SIZE + 3
           const y = Math.max(plot.top + lineHeight / 2, Math.min(label.y, plot.bottom - (lines.length - .5) * lineHeight))
-          return <text key={`direct-${s.key}`} data-direct-label="true" x={label.x} y={y}
+          return <text key={`direct-${s.key}`} data-pc-series={s.key} data-direct-label="true" x={label.x} y={y}
             fontSize={CHART_LABEL_FONT_SIZE} fontWeight={600} dominantBaseline="middle" fill={s.color}
             opacity={seriesOpacity(s.key)} onClick={() => setFocusedSeries(current => current === s.key ? null : s.key)} style={{ cursor: 'pointer' }}>
             <title>{label.text}</title>
@@ -898,6 +898,7 @@ export const ChartCanvas = forwardRef<SVGSVGElement, ChartCanvasProps>(
           series.map(s => (
             <g
               key={`values-${s.key}`}
+              data-pc-series={s.key}
               opacity={seriesOpacity(s.key)}
               data-bar-values="true"
             >

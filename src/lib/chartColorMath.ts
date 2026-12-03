@@ -147,6 +147,27 @@ export function contrastRatio(a: string, b: string): number {
   return (high + 0.05) / (low + 0.05)
 }
 
+/**
+ * Alpha-composite a translucent foreground hex colour over an opaque background
+ * hex colour in sRGB space (matching SVG `fill-opacity` / `stroke-opacity`).
+ */
+export function compositeColorOver(
+  foreground: string,
+  background: string,
+  alpha: number,
+): string {
+  const a = Math.max(0, Math.min(1, alpha))
+  if (a >= 1) return `#${normalizeHex(foreground)}`
+  const fg = srgbChannels(foreground)
+  const bg = srgbChannels(background)
+  const out = [0, 1, 2].map(index =>
+    Math.round((a * fg[index]! + (1 - a) * bg[index]!) * 255)
+      .toString(16)
+      .padStart(2, '0'),
+  )
+  return `#${out.join('')}`
+}
+
 function simulate(
   hex: string,
   vision: ColorVision,
