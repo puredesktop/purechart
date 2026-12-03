@@ -29,6 +29,7 @@ import {
   CHART_MUTED_INK,
 } from '../lib/chartTheme'
 import { CHART_TRANSIENT_ATTR } from '../lib/chartExport'
+import { stackedBarLabelInk } from '../lib/chartWcag'
 import { r2Label } from '../lib/chartTrend'
 import { RadialFigure } from './RadialFigure'
 
@@ -910,7 +911,7 @@ export const ChartCanvas = forwardRef<SVGSVGElement, ChartCanvasProps>(
                   fontSize={CHART_AXIS_FONT_SIZE}
                   fontWeight={700}
                   textAnchor={bar.labelAnchor ?? 'middle'}
-                  fill={CHART_MUTED_INK}
+                  fill={type === 'stacked-bar' ? stackedBarLabelInk(s.color) : CHART_MUTED_INK}
                 >
                   {formatAxisValue(bar.value, spec)}
                 </text>

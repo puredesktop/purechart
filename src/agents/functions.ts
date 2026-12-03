@@ -27,7 +27,7 @@ import {
   validateChartAnnotations,
 } from '../lib/chartAnnotationValidation'
 import { validateChartExportSize } from '../lib/chartExport'
-import { auditChartWcag } from '../lib/chartWcag'
+import { applyWcagPaletteAutoFix, auditChartWcag } from '../lib/chartWcag'
 import { facetLayout, facetValues } from '../lib/chartFacet'
 import { chartDescription, chartFindings } from '../lib/chartFindings'
 import { applyForm, suggestForms } from '../lib/chartForms'
@@ -1464,12 +1464,27 @@ export const PURECHART_FUNCTIONS: readonly AppFunctionDefinition<ChartAgentToolC
           recommendedActions.add('Add a data-grounded caption via fn_autoFixAndPolishChart (autoCaptionFromFindings: true).')
         }
 
-        const wcag = auditChartWcag(ctx.table, effectiveSpec)
+        const wcag = auditChartWcag(ctx.table, effectiveSpec, {
+          dims: { width, height },
+        })
         if (!wcag.passes) {
           warnings.push(`WCAG 2.2 contrast: ${wcag.summary}`)
-          recommendedActions.add(
-            'Switch to the PureScience Accessible palette (purescience-accessible) so all marks (>= 3:1) and labels (>= 4.5:1) pass WCAG 2.2 AA.',
-          )
+          const candidateSpec = applyWcagPaletteAutoFix(effectiveSpec)
+          const candidateWcag =
+            effectiveSpec.chart.style.palette === candidateSpec.chart.style.palette
+              ? wcag
+              : auditChartWcag(ctx.table, candidateSpec, {
+                  dims: { width, height },
+                })
+          if (candidateWcag.passes) {
+            recommendedActions.add(
+              'Switch to the PureScience Accessible palette (purescience-accessible) so all marks (>= 3:1) and labels (>= 4.5:1) pass WCAG 2.2 AA.',
+            )
+          } else {
+            recommendedActions.add(
+              'Even with PureScience Accessible, translucent marks or overflow series remain below WCAG 2.2 AA contrast — switch to a solid mark form (line/bar/scatter), facet by a category, or fold excess series into Other.',
+            )
+          }
         }
 
         return {

@@ -216,6 +216,14 @@ describe('WCAG 2.2 chart audit & 1-click palette auto-fix', () => {
     expect(report.altDescription).toContain('2 panels')
     expect(report.altDescription).not.toContain('Clear Series')
   })
+
+  it('audits stacked-bar value labels against composited segment fills and passes on PureScience Accessible', () => {
+    const stackedSpec = makeLineSpec('purescience-accessible', false)
+    stackedSpec.chart.type = 'stacked-bar'
+    const report = auditChartWcag(table, stackedSpec)
+    expect(report.checks.some(c => c.id.startsWith('text-stacked-'))).toBe(true)
+    expect(report.passes).toBe(true)
+  })
 })
 
 describe('semantic SVG metadata & ARIA HTML data table fallback', () => {

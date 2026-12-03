@@ -7,7 +7,7 @@ import {
 } from './chartColorMath'
 import { facetLayout, type FacetLayout } from './chartFacet'
 import { chartDescription } from './chartFindings'
-import { computeChartGeometry, type ChartGeometry } from './chartLayout'
+import { computeChartGeometry, type ChartDims, type ChartGeometry } from './chartLayout'
 import { CHART_SURFACE } from './chartReview'
 import type { ChartSpec, ChartType } from './chartSpec'
 import {
@@ -57,9 +57,12 @@ export interface WcagAuditReport {
 
 export interface AuditChartWcagOptions {
   background?: string | null
+  dims?: ChartDims
   geometry?: ChartGeometry
   facets?: FacetLayout | null
   altDescription?: string
+  /** Include "Table follows." in auto-generated alt descriptions (default true). */
+  includeTableNotice?: boolean
 }
 
 const BAR_FORMS: ReadonlySet<ChartType> = new Set([
@@ -82,6 +85,22 @@ export function effectiveGraphicOpacity(type: ChartType): number {
   if (type === 'lollipop') return 0.86
   if (type === 'area') return 0.9
   return 1
+}
+
+/**
+ * Choose a high-contrast label ink (`#ffffff` or `CHART_INK`) for value labels
+ * drawn inside a `stacked-bar` segment composited at 68% opacity over `surface`.
+ */
+export function stackedBarLabelInk(
+  seriesColor: string,
+  surface: string = CHART_SURFACE,
+): string {
+  const fg = isHexColor(seriesColor) ? seriesColor : CHART_INK
+  const bg = isHexColor(surface) ? surface : CHART_SURFACE
+  const segmentFill = compositeColorOver(fg, bg, 0.68)
+  const whiteContrast = contrastRatio('#ffffff', segmentFill)
+  const darkContrast = contrastRatio(CHART_INK, segmentFill)
+  return whiteContrast >= darkContrast ? '#ffffff' : CHART_INK
 }
 
 function round2(value: number): number {
@@ -144,6 +163,7 @@ export function checkWcagContrast(params: {
 function buildFacetAltDescription(
   facets: FacetLayout,
   spec: ChartSpec,
+  includeTableNotice: boolean,
 ): string {
   const form = spec.chart.type.replace(/-/g, ' ')
   const title = spec.title.trim()
@@ -158,7 +178,7 @@ function buildFacetAltDescription(
       `Panels: ${panelNames.join(', ')}${activePanels.length > 6 ? `, and ${activePanels.length - 6} more` : ''}.`,
     )
   }
-  parts.push('Table follows.')
+  if (includeTableNotice) parts.push('Table follows.')
   return parts.join(' ')
 }
 
@@ -166,8 +186,8 @@ function buildFacetAltDescription(
  * Audit a chart against WCAG 2.2 contrast criteria:
  * - SC 1.4.11 (Non-text Contrast): >= 3.0:1 for every rendered series mark
  *   composited at its actual renderer opacity
- * - SC 1.4.3 (Contrast Minimum): >= 4.5:1 for title, axis/tick labels, and
- *   direct series text labels when drawn in the series hue
+ * - SC 1.4.3 (Contrast Minimum): >= 4.5:1 for title, axis/tick labels,
+ *   direct series text labels, and stacked-bar interior value labels
  */
 export function auditChartWcag(
   table: DataTable,
@@ -178,14 +198,14 @@ export function auditChartWcag(
     options.background && isHexColor(options.background)
       ? options.background
       : CHART_SURFACE
+  const dims: ChartDims = options.dims ?? { width: 900, height: 540 }
   const facets =
     options.facets !== undefined
       ? options.facets
-      : facetLayout(table, spec, { width: 900, height: 540 })
+      : facetLayout(table, spec, dims)
   const geometry = facets
     ? null
-    : (options.geometry ??
-      computeChartGeometry(table, spec, { width: 900, height: 540 }))
+    : (options.geometry ?? computeChartGeometry(table, spec, dims))
 
   const checks: WcagContrastCheck[] = []
 
@@ -216,6 +236,7 @@ export function auditChartWcag(
     !BAR_FORMS.has(spec.chart.type) &&
     !(geometry?.radial) &&
     (spec.chart.presentation?.legend ?? 'auto') !== 'right'
+  const isStackedBar = spec.chart.type === 'stacked-bar'
 
   const seriesEntries: Array<{ key: string; color: string }> = []
   if (facets) {
@@ -261,26 +282,51 @@ export function auditChartWcag(
         }),
       )
     }
+    if (isStackedBar) {
+      const segmentFill = compositeColorOver(
+        isHexColor(entry.color) ? entry.color : CHART_INK,
+        background,
+        markOpacity,
+      )
+      checks.push(
+        checkWcagContrast({
+          id: `text-stacked-${index}`,
+          target: `${entry.key} bar value`,
+          role: 'text',
+          foreground: stackedBarLabelInk(entry.color, background),
+          background: segmentFill,
+        }),
+      )
+    }
   }
 
+  const noRenderedMarks = seriesEntries.length === 0
   const issues = checks.filter(check => !check.passes)
-  const graphicPassed = checks
-    .filter(check => check.role === 'graphic')
-    .every(check => check.passes)
+  const graphicPassed =
+    !noRenderedMarks &&
+    checks
+      .filter(check => check.role === 'graphic')
+      .every(check => check.passes)
   const textPassed = checks
     .filter(check => check.role === 'text')
     .every(check => check.passes)
-  const passes = issues.length === 0
+  const passes = !noRenderedMarks && issues.length === 0
 
+  const includeTableNotice = options.includeTableNotice !== false
   const altTitle = spec.title.trim() || 'PureChart figure'
-  const autoDesc = facets
-    ? buildFacetAltDescription(facets, spec)
+  const rawAutoDesc = facets
+    ? buildFacetAltDescription(facets, spec, includeTableNotice)
     : chartDescription(table, spec, geometry ?? undefined)
+  const autoDesc = includeTableNotice
+    ? rawAutoDesc
+    : rawAutoDesc.replace(/\s*Table follows\.\s*$/, '').trim()
   const altDescription = options.altDescription?.trim() || autoDesc
 
-  const summary = passes
-    ? `Passes WCAG 2.2 AA (${checks.length} contrast checks cleared: ≥ 3.0:1 graphical, ≥ 4.5:1 text).`
-    : `${issues.length} WCAG 2.2 contrast ${issues.length === 1 ? 'issue' : 'issues'} detected across ${seriesEntries.length || 1} plotted series.`
+  const summary = noRenderedMarks
+    ? `No plotted marks or panels could be verified at ${dims.width} × ${dims.height} px.`
+    : passes
+      ? `Passes WCAG 2.2 AA (${checks.length} contrast checks cleared: ≥ 3.0:1 graphical, ≥ 4.5:1 text).`
+      : `${issues.length} WCAG 2.2 contrast ${issues.length === 1 ? 'issue' : 'issues'} detected across ${seriesEntries.length} plotted series.`
 
   return {
     passes,

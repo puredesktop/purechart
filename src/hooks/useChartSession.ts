@@ -75,6 +75,7 @@ import {
 } from '../lib/chartSheet'
 import {
   buildEmbedSnippet,
+  injectAccessibleSvgSemantics,
   svgToPngBytes,
 } from '../lib/chartExport'
 import type { ChartAppSettings, ResourceOpenEvent } from '../types'
@@ -127,6 +128,8 @@ export interface ChartExportOptions {
    * collection it already lives in. Set by re-render, not by people.
    */
   relativePath?: string
+  /** Optional WCAG `<desc>` alt-text description injected into standalone SVG exports. */
+  altDescription?: string
 }
 
 export type ChartStyleToggle = 'rangeFrame' | 'grid' | 'directLabels' | 'rug'
@@ -1110,7 +1113,13 @@ export function useChartSession({
         background: options?.transparent ? null : undefined,
       })
       if (drawn.message) { setError(drawn.message); return null }
-      const svgString = drawn.svg
+      const svgString = options?.altDescription?.trim()
+        ? `<?xml version="1.0" encoding="UTF-8"?>\n${injectAccessibleSvgSemantics(drawn.svg, {
+            title: snapshot.title.trim() || 'PureChart figure',
+            description: options.altDescription.trim(),
+            idPrefix: safeFileStem(snapshot.title),
+          })}\n`
+        : drawn.svg
       const snippet = buildEmbedSnippet(svgString)
       // A redraw in place is not something anyone asked to paste.
       if (!options?.relativePath) {

@@ -127,7 +127,37 @@ describe('Zero-CDN responsive interactive HTML/SVG export', () => {
     expect(result.message).toBeNull()
     expect(result.html).toContain('<title id="pc-no-table-title">')
     expect(result.html).toContain('<desc id="pc-no-table-desc">')
+    expect(result.html).not.toContain('Table follows.')
     expect(result.html).not.toContain('<table class="pc-data-table"')
+  })
+
+  it('excludes clipped points outside explicit axis bounds and sizes bubble hit targets to rendered radius', () => {
+    const clippedSpec = lineSpec()
+    clippedSpec.chart.axes.y = { ...clippedSpec.chart.axes.y, min: 100, max: 130 }
+    const clipped = buildInteractiveHtmlExport(table, clippedSpec, { embedId: 'pc-clip' })
+    expect(clipped.message).toBeNull()
+    // Only points with rainfall_mm in [100, 130] remain visible (4 of 9)
+    expect(clipped.pointCount).toBe(4)
+
+    const bubbleCsv = [
+      'city,x,y,pop',
+      'Small,10,20,1',
+      'Large,50,60,100',
+    ].join('\n')
+    const bubbleTable = parseTable(bubbleCsv)
+    const bubbleSpec = defaultSpec('Cities')
+    bubbleSpec.chart.type = 'bubble'
+    bubbleSpec.chart.encodings = { x: 'x', y: ['y'], series: null, size: 'pop' }
+    const bubble = buildInteractiveHtmlExport(bubbleTable, bubbleSpec, { embedId: 'pc-bub' })
+    expect(bubble.message).toBeNull()
+    expect(bubble.pointCount).toBe(2)
+    // Large bubble hit circle should have radius > 12 (matching rendered bubble)
+    const radii = [...bubble.embedSnippet.matchAll(/<circle class="pc-hit"[^>]*\sr="([0-9.]+)"/g)].map(m => Number(m[1]))
+    expect(radii).toHaveLength(2)
+    expect(Math.max(...radii)).toBeGreaterThan(15)
+    // Global Escape and overlay focusout dismissal handlers are present
+    expect(bubble.embedSnippet).toContain("addEventListener('focusout'")
+    expect(bubble.embedSnippet).toContain("document.addEventListener('keydown'")
   })
 
   it('keeps role="img" SVG separate from sibling focusable hit overlay and scopes internal IDs & font CSS', () => {

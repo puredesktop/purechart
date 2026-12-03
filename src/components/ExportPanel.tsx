@@ -1,5 +1,5 @@
 import { ChartPanel } from './ChartPanel'
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { styled } from 'styled-components'
 import type { ChartSession } from '../hooks/useChartSession'
 import { renderChartSvg } from '../lib/chartRender'
@@ -11,6 +11,7 @@ import {
   summarizeInteractiveGeometry,
   svgToPngBytes,
 } from '../lib/chartExport'
+import { reviewChart } from '../lib/chartReview'
 import { CVD_SVG_MATRICES, type ColorVision } from '../lib/chartColorMath'
 import {
   ACCESSIBLE_PALETTE_IDS,
@@ -122,15 +123,30 @@ export function ExportPanel({ session }: { session: ChartSession }) {
         : null,
     [session.table, previewSpec, width, height, transparent, valid],
   )
+  const focusedChartId = session.sheet?.focusedId ?? null
+  useEffect(() => {
+    setCustomAltText(null)
+  }, [focusedChartId])
+
   const wcag = useMemo(
     () =>
       valid
         ? auditChartWcag(session.table, previewSpec, {
             background: transparent ? null : undefined,
+            dims: { width, height },
+            includeTableNotice: includeDataTable,
           })
         : null,
-    [session.table, previewSpec, transparent, valid],
+    [session.table, previewSpec, transparent, width, height, includeDataTable, valid],
   )
+  const cvdWarning = useMemo(() => {
+    if (!valid) return null
+    const rev = reviewChart(session.table, previewSpec)
+    const finding = rev.findings.find(
+      f => f.id === 'colour-cvd' || f.id === 'colour-indistinct',
+    )
+    return finding ? finding.title : null
+  }, [session.table, previewSpec, valid])
   const webSummary = useMemo(
     () =>
       valid
@@ -188,12 +204,24 @@ export function ExportPanel({ session }: { session: ChartSession }) {
     }
     const verified = auditChartWcag(session.table, nextSpec, {
       background: transparent ? null : undefined,
+      dims: valid ? { width, height } : undefined,
+      includeTableNotice: includeDataTable,
     })
-    if (verified.passes) {
+    const nextReview = reviewChart(session.table, nextSpec)
+    const pairwiseCvd = nextReview.findings.find(
+      f => f.id === 'colour-cvd' || f.id === 'colour-indistinct',
+    )
+    if (verified.passes && !pairwiseCvd) {
       setFeedback({
         tone: 'status',
         scope: 'wcag',
         message: `Switched palette to ${label} (WCAG 2.2 AA verified).`,
+      })
+    } else if (verified.passes && pairwiseCvd) {
+      setFeedback({
+        tone: 'alert',
+        scope: 'wcag',
+        message: `Switched to ${label} (contrast passes, but pairwise colour check flagged: ${pairwiseCvd.title} — see Review to facet or fold series).`,
       })
     } else {
       setFeedback({
@@ -214,6 +242,9 @@ export function ExportPanel({ session }: { session: ChartSession }) {
         scale,
         transparent,
         palette,
+        ...(format === 'svg'
+          ? { altDescription: customAltText ?? wcag?.altDescription }
+          : {}),
       })
     } finally {
       setBusy(false)
@@ -396,7 +427,10 @@ export function ExportPanel({ session }: { session: ChartSession }) {
       {feedbackFor('wcag')}
 
       <SubGroup>
-        <SubLabel id={`${filterUid}-palettes`}>Color-blind-safe palettes</SubLabel>
+        <SubLabel id={`${filterUid}-palettes`}>High-contrast palettes (CVD-tested for lines/bars)</SubLabel>
+        {cvdWarning ? (
+          <Hint role="status">Pairwise colour-vision check on this chart: {cvdWarning}. Open Review to facet or fold series.</Hint>
+        ) : null}
         <PaletteGrid role="group" aria-labelledby={`${filterUid}-palettes`}>
           {ACCESSIBLE_PALETTE_IDS.map(id => {
             const p = CHART_PALETTES[id]

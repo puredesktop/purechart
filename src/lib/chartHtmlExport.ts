@@ -52,6 +52,8 @@ export interface InteractivePointPayload {
   name?: string
   detail?: string
   kind: 'point' | 'bar' | 'slice'
+  /** Rendered bubble radius (when chart type is `bubble`). */
+  r?: number
   rect?: { x: number; y: number; width: number; height: number }
   slice?: { path: string; cx: number; cy: number }
 }
@@ -104,6 +106,36 @@ function formatNumericValue(value: number, spec: ChartSpec): string {
   return unit ? `${formatted} ${unit}` : formatted
 }
 
+function isPointInsidePlot(
+  geometry: ChartGeometry,
+  cx: number,
+  cy: number,
+  tolerance: number,
+): boolean {
+  const { plot } = geometry
+  return (
+    Number.isFinite(cx) &&
+    Number.isFinite(cy) &&
+    cx >= plot.left - tolerance &&
+    cx <= plot.right + tolerance &&
+    cy >= plot.top - tolerance &&
+    cy <= plot.bottom + tolerance
+  )
+}
+
+function isBarInsidePlot(
+  geometry: ChartGeometry,
+  bar: { x: number; y: number; width: number; height: number },
+): boolean {
+  const { plot } = geometry
+  return (
+    bar.x + bar.width >= plot.left - 1 &&
+    bar.x <= plot.right + 1 &&
+    bar.y + bar.height >= plot.top - 1 &&
+    bar.y <= plot.bottom + 1
+  )
+}
+
 function collectGeometryPoints(
   geometry: ChartGeometry,
   spec: ChartSpec,
@@ -146,15 +178,30 @@ function collectGeometryPoints(
     return
   }
 
+  const isBubble = spec.chart.type === 'bubble'
+  const hasExplicitBounds =
+    spec.chart.axes.x.min != null ||
+    spec.chart.axes.x.max != null ||
+    spec.chart.axes.y.min != null ||
+    spec.chart.axes.y.max != null
+  const pointTolerance = hasExplicitBounds ? 1 : 2
+
   for (const series of geometry.series) {
     const safeColor = sanitizeSvgColor(series.color, '#00735c')
     if (series.bars.length > 0) {
       for (let i = 0; i < series.bars.length; i += 1) {
         const bar = series.bars[i]!
+        if (!isBarInsidePlot(geometry, bar)) continue
         const pt = series.points[i]
         const xLabel = pt?.xLabel ?? String(i + 1)
-        const cx = offsetX + bar.x + bar.width / 2
-        const cy = offsetY + bar.y + bar.height / 2
+        const clippedX = Math.max(geometry.plot.left, bar.x)
+        const clippedY = Math.max(geometry.plot.top, bar.y)
+        const clippedRight = Math.min(geometry.plot.right, bar.x + bar.width)
+        const clippedBottom = Math.min(geometry.plot.bottom, bar.y + bar.height)
+        const clippedW = Math.max(4, clippedRight - clippedX)
+        const clippedH = Math.max(4, clippedBottom - clippedY)
+        const cx = offsetX + clippedX + clippedW / 2
+        const cy = offsetY + clippedY + clippedH / 2
         pointsOut.push({
           idx: pointsOut.length,
           series: series.key,
@@ -167,20 +214,31 @@ function collectGeometryPoints(
           ...(panelName ? { panel: panelName } : {}),
           kind: 'bar',
           rect: {
-            x: Math.round((offsetX + bar.x) * 10) / 10,
-            y: Math.round((offsetY + bar.y) * 10) / 10,
-            width: Math.max(4, Math.round(bar.width * 10) / 10),
-            height: Math.max(4, Math.round(bar.height * 10) / 10),
+            x: Math.round((offsetX + clippedX) * 10) / 10,
+            y: Math.round((offsetY + clippedY) * 10) / 10,
+            width: Math.round(clippedW * 10) / 10,
+            height: Math.round(clippedH * 10) / 10,
           },
         })
       }
       continue
     }
 
-    for (const pt of series.points) {
+    // Match ChartCanvas bubble paint order (largest first) so smaller bubbles
+    // sit above larger ones in the hit overlay and remain hoverable.
+    const orderedPoints = isBubble
+      ? [...series.points].sort((a, b) => (b.r ?? 0) - (a.r ?? 0))
+      : series.points
+
+    for (const pt of orderedPoints) {
+      if (!isPointInsidePlot(geometry, pt.cx, pt.cy, pointTolerance)) continue
       const sizeDetail =
-        spec.chart.type === 'bubble' && geometry.sizeKey && pt.size !== undefined
+        isBubble && geometry.sizeKey && pt.size !== undefined
           ? `${geometry.sizeKey.column}: ${pt.size}`
+          : undefined
+      const renderedRadius =
+        isBubble && Number.isFinite(pt.r)
+          ? Math.max(3, Math.round((pt.r as number) * 10) / 10)
           : undefined
       pointsOut.push({
         idx: pointsOut.length,
@@ -194,6 +252,7 @@ function collectGeometryPoints(
         ...(panelName ? { panel: panelName } : {}),
         ...(pt.name ? { name: pt.name } : {}),
         ...(sizeDetail ? { detail: sizeDetail } : {}),
+        ...(renderedRadius !== undefined ? { r: renderedRadius } : {}),
         kind: 'point',
       })
     }
@@ -201,8 +260,8 @@ function collectGeometryPoints(
 }
 
 /**
- * Lightweight count of interactive points & unique series for ExportPanel
- * metadata without serializing the full HTML document on every UI render.
+ * Lightweight count of visible interactive points & unique series for
+ * ExportPanel metadata without serializing the full HTML document on every render.
  */
 export function summarizeInteractiveGeometry(
   table: DataTable,
@@ -210,6 +269,7 @@ export function summarizeInteractiveGeometry(
   dims: ChartDims = DEFAULT_RENDER_SIZE,
 ): InteractiveGeometrySummary {
   const facets = facetLayout(table, spec, dims)
+  const points: InteractivePointPayload[] = []
   if (facets) {
     const activePanels = facets.panels.filter(panel => !panel.geometry.empty)
     if (facets.message || activePanels.length === 0) {
@@ -219,46 +279,30 @@ export function summarizeInteractiveGeometry(
         message: facets.message ?? 'No panels to plot.',
       }
     }
-    let pointCount = 0
-    const seriesKeys = new Set<string>()
     for (const panel of activePanels) {
-      if (panel.geometry.radial) {
-        pointCount += panel.geometry.radial.slices.length
-        for (const slice of panel.geometry.radial.slices) seriesKeys.add(slice.key)
-      } else {
-        for (const series of panel.geometry.series) {
-          const count = series.bars.length > 0 ? series.bars.length : series.points.length
-          if (count > 0) {
-            pointCount += count
-            seriesKeys.add(series.key)
-          }
-        }
-      }
+      collectGeometryPoints(
+        panel.geometry,
+        spec,
+        panel.frame.x,
+        panel.frame.y + FACET_PANEL_TITLE_HEIGHT,
+        panel.value,
+        points,
+      )
     }
-    return { pointCount, seriesCount: seriesKeys.size, message: null }
+  } else {
+    const geometry = computeChartGeometry(table, spec, dims)
+    if (geometry.empty) {
+      return { pointCount: 0, seriesCount: 0, message: geometry.message }
+    }
+    collectGeometryPoints(geometry, spec, 0, 0, undefined, points)
   }
 
-  const geometry = computeChartGeometry(table, spec, dims)
-  if (geometry.empty) {
-    return { pointCount: 0, seriesCount: 0, message: geometry.message }
+  const seriesKeys = new Set(points.map(pt => pt.series))
+  return {
+    pointCount: points.length,
+    seriesCount: seriesKeys.size,
+    message: null,
   }
-  if (geometry.radial) {
-    return {
-      pointCount: geometry.radial.slices.length,
-      seriesCount: geometry.radial.slices.length,
-      message: null,
-    }
-  }
-  let pointCount = 0
-  const seriesKeys = new Set<string>()
-  for (const series of geometry.series) {
-    const count = series.bars.length > 0 ? series.bars.length : series.points.length
-    if (count > 0) {
-      pointCount += count
-      seriesKeys.add(series.key)
-    }
-  }
-  return { pointCount, seriesCount: seriesKeys.size, message: null }
 }
 
 /**
@@ -290,7 +334,8 @@ function buildHitOverlaySvg(
     if (pt.kind === 'bar' && pt.rect) {
       return `<rect class="pc-hit" data-pc-idx="${pt.idx}" data-pc-series="${safeSeries}" x="${pt.rect.x}" y="${pt.rect.y}" width="${pt.rect.width}" height="${pt.rect.height}" fill="transparent" tabindex="${tabIndex}" role="button" aria-label="${ariaLabel}" />`
     }
-    return `<circle class="pc-hit" data-pc-idx="${pt.idx}" data-pc-series="${safeSeries}" cx="${pt.cx}" cy="${pt.cy}" r="12" fill="transparent" tabindex="${tabIndex}" role="button" aria-label="${ariaLabel}" />`
+    const radius = pt.r !== undefined ? pt.r : 12
+    return `<circle class="pc-hit" data-pc-idx="${pt.idx}" data-pc-series="${safeSeries}" cx="${pt.cx}" cy="${pt.cy}" r="${radius}" fill="transparent" tabindex="${tabIndex}" role="button" aria-label="${ariaLabel}" />`
   })
   return `<svg class="pc-hit-overlay" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Interactive chart data points">${nodes.join('')}<circle class="pc-active-ring" cx="-100" cy="-100" r="6" fill="none" stroke="#1c1a17" stroke-width="2.5" opacity="0" pointer-events="none" /></svg>`
 }
@@ -564,6 +609,21 @@ function buildInteractiveScript(embedId: string): string {
     });
   }
 
+  if (overlaySvg) {
+    overlaySvg.addEventListener('focusout', function(ev) {
+      var next = ev.relatedTarget;
+      if (!next || !overlaySvg.contains(next)) {
+        clearTooltip();
+      }
+    });
+  }
+
+  document.addEventListener('keydown', function(ev) {
+    if (ev.key === 'Escape' && activeIdx >= 0) {
+      clearTooltip();
+    }
+  });
+
   seriesBtns.forEach(function(btn) {
     btn.addEventListener('click', function() {
       var key = btn.getAttribute('data-pc-series');
@@ -646,11 +706,14 @@ export function buildInteractiveHtmlExport(
     typeof options.background === 'string' && options.background.trim()
       ? options.background.trim()
       : CHART_SURFACE
+  const includeDataTable = options.includeDataTable !== false
   const wcag = auditChartWcag(table, effectiveSpec, {
     background: wcagBackground,
+    dims: drawingDims,
     facets,
     geometry: geometry ?? undefined,
     altDescription: options.altDescription,
+    includeTableNotice: includeDataTable,
   })
 
   if (rendered.message) {
@@ -727,7 +790,6 @@ export function buildInteractiveHtmlExport(
     ? `<p class="pc-caption">${escapeHtml(effectiveSpec.chart.caption.trim())}</p>`
     : ''
 
-  const includeDataTable = options.includeDataTable !== false
   const dataTableHtml = includeDataTable
     ? `<details class="pc-table-details"><summary>View accessible data table (${table.rows.length} ${table.rows.length === 1 ? 'row' : 'rows'})</summary>${buildAccessibleDataTableHtml(table, effectiveSpec)}</details>`
     : ''
