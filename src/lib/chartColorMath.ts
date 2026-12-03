@@ -15,8 +15,10 @@ export const NORMAL_VISION_FLOOR = 15
 export const CVD_TARGET = 8
 /** Below this under CVD, colour alone cannot carry the distinction at all. */
 export const CVD_FLOOR = 6
-/** WCAG ratio a mark needs against the surface to stand on its own. */
+/** WCAG 2.2 SC 1.4.11 ratio a non-text graphical mark needs against the surface. */
 export const CONTRAST_MIN = 3
+/** WCAG 2.2 SC 1.4.3 ratio normal text labels need against the surface. */
+export const CONTRAST_TEXT_MIN = 4.5
 
 export type ColorVision = 'protan' | 'deutan' | 'tritan'
 
@@ -36,6 +38,28 @@ const MACHADO: Record<ColorVision, number[][]> = {
     [-0.078411, 0.930809, 0.147602],
     [0.004733, 0.691367, 0.3039],
   ],
+}
+
+/** SVG `<feColorMatrix values="...">` matrices for live colour-vision preview. */
+export const CVD_SVG_MATRICES: Record<ColorVision, string> = {
+  protan: [
+    ...MACHADO.protan[0]!, 0, 0,
+    ...MACHADO.protan[1]!, 0, 0,
+    ...MACHADO.protan[2]!, 0, 0,
+    0, 0, 0, 1, 0,
+  ].join(' '),
+  deutan: [
+    ...MACHADO.deutan[0]!, 0, 0,
+    ...MACHADO.deutan[1]!, 0, 0,
+    ...MACHADO.deutan[2]!, 0, 0,
+    0, 0, 0, 1, 0,
+  ].join(' '),
+  tritan: [
+    ...MACHADO.tritan[0]!, 0, 0,
+    ...MACHADO.tritan[1]!, 0, 0,
+    ...MACHADO.tritan[2]!, 0, 0,
+    0, 0, 0, 1, 0,
+  ].join(' '),
 }
 
 const HEX_RE = /^#?[0-9a-fA-F]{6}$/
@@ -101,12 +125,20 @@ export function lightnessAndChroma(hex: string): {
   return { lightness, chroma: Math.hypot(a, b) }
 }
 
-function relativeLuminance(hex: string): number {
+function fromLinear(channel: number): number {
+  const clamped = Math.max(0, Math.min(1, channel))
+  return clamped <= 0.0031308
+    ? 12.92 * clamped
+    : 1.055 * clamped ** (1 / 2.4) - 0.055
+}
+
+/** WCAG 2.2 relative luminance (0 = black, 1 = white) for an sRGB hex colour. */
+export function relativeLuminance(hex: string): number {
   const [r, g, b] = linearChannels(hex)
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-/** WCAG contrast ratio between two colours, in either order. */
+/** WCAG 2.2 contrast ratio between two colours (1:1 to 21:1), in either order. */
 export function contrastRatio(a: string, b: string): number {
   const first = relativeLuminance(a)
   const second = relativeLuminance(b)
@@ -127,6 +159,16 @@ function simulate(
     clamp(matrix[1]![0]! * r + matrix[1]![1]! * g + matrix[1]![2]! * b),
     clamp(matrix[2]![0]! * r + matrix[2]![1]! * g + matrix[2]![2]! * b),
   ]
+}
+
+/** Simulate how a hex colour appears under protanopia, deuteranopia, or tritanopia. */
+export function simulateColorHex(hex: string, vision: ColorVision): string {
+  const [r, g, b] = simulate(hex, vision).map(channel =>
+    Math.round(fromLinear(channel) * 255)
+      .toString(16)
+      .padStart(2, '0'),
+  )
+  return `#${r}${g}${b}`
 }
 
 /**

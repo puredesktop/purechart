@@ -1,0 +1,132 @@
+import { describe, expect, it } from 'vitest'
+import { buildInteractiveHtmlExport } from './chartExport'
+import { defaultSpec, type ChartSpec } from './chartSpec'
+import { parseTable } from './dataParse'
+
+const RAINFALL_CSV = [
+  'month,region,rainfall_mm',
+  '2026-01,North,92',
+  '2026-02,North,84',
+  '2026-03,North,108',
+  '2026-01,Central,68',
+  '2026-02,Central,61',
+  '2026-03,Central,74',
+  '2026-01,South,115',
+  '2026-02,South,109',
+  '2026-03,South,122',
+].join('\n')
+
+function lineSpec(): ChartSpec {
+  const spec = defaultSpec('Regional rainfall')
+  spec.chart.type = 'line'
+  spec.chart.encodings = { x: 'month', y: ['rainfall_mm'], series: 'region' }
+  spec.chart.style.palette = 'purescience-accessible'
+  spec.chart.caption = 'South recorded the highest monthly rainfall.'
+  return spec
+}
+
+describe('Zero-CDN responsive interactive HTML/SVG export', () => {
+  const table = parseTable(RAINFALL_CSV)
+
+  it('produces a 100% self-contained HTML bundle with zero external scripts, links, or CDN URLs', () => {
+    const result = buildInteractiveHtmlExport(table, lineSpec(), {
+      width: 900,
+      height: 540,
+      embedId: 'pc-test-1',
+    })
+
+    expect(result.message).toBeNull()
+    expect(result.pointCount).toBe(9)
+    expect(result.seriesCount).toBe(3)
+    expect(result.wcag.passes).toBe(true)
+
+    for (const output of [result.html, result.embedSnippet]) {
+      // Zero external script or stylesheet tags, zero CDN or Google Fonts URLs
+      expect(output).not.toMatch(/<script[^>]+src\s*=/i)
+      expect(output).not.toMatch(/<link[^>]+href\s*=/i)
+      expect(output).not.toMatch(/@import/i)
+      expect(output).not.toMatch(/https?:\/\/(?:cdn|fonts|unpkg|jsdelivr|cdnjs|googleapis)/i)
+      expect(output).not.toMatch(/url\(\s*['"]?https?:/i)
+      // Responsive viewBox SVG sizing (no fixed width/height attribute locking the root svg)
+      expect(output).toMatch(/<svg[^>]*viewBox="0 0 900 540"/)
+      expect(output).toMatch(/<svg[^>]*class="pc-svg"/)
+      expect(output).not.toMatch(/<svg[^>]*\swidth="900"/)
+      // Semantic WCAG SVG tags & ARIA data table fallback
+      expect(output).toContain('role="img"')
+      expect(output).toContain('aria-labelledby="pc-test-1-title pc-test-1-desc"')
+      expect(output).toContain('<title id="pc-test-1-title">Regional rainfall</title>')
+      expect(output).toContain('<desc id="pc-test-1-desc">')
+      expect(output).toContain('<table class="pc-data-table"')
+      expect(output).toContain('<details class="pc-table-details">')
+      // Keyboard navigation & inline safe DOM tooltips (no innerHTML)
+      expect(output).toContain('ArrowRight')
+      expect(output).toContain('ArrowLeft')
+      expect(output).toContain('Escape')
+      expect(output).toContain('aria-live="polite"')
+      expect(output).not.toContain('innerHTML')
+      // Print CSS rules
+      expect(output).toContain('@media print')
+    }
+  })
+
+  it('properly escapes XSS payloads in title, caption, series names, categories, and JSON script block', () => {
+    const xssCsv = [
+      'month,region,value',
+      '"2026-01</script><script>alert(1)</script>","<img src=x onerror=alert(2)>",42',
+      '"2026-02","<svg onload=alert(3)>",58',
+    ].join('\n')
+    const xssTable = parseTable(xssCsv)
+    const spec = defaultSpec('</title><script>alert("title")</script>')
+    spec.chart.type = 'bar'
+    spec.chart.encodings = { x: 'month', y: ['value'], series: 'region' }
+    spec.chart.caption = 'Caption <img src=x onerror=alert("cap")>'
+
+    const result = buildInteractiveHtmlExport(xssTable, spec, {
+      embedId: 'pc-xss',
+    })
+
+    expect(result.message).toBeNull()
+    expect(result.html).not.toContain('<script>alert(')
+    expect(result.html).not.toContain('</script><script>')
+    expect(result.html).not.toContain('<img src=x')
+    expect(result.html).not.toContain('<svg onload=')
+    expect(result.html).toContain('\\u003c/script\\u003e')
+    expect(result.html).toContain('&lt;/title&gt;&lt;script&gt;alert(&quot;title&quot;)&lt;/script&gt;')
+  })
+
+  it('supports bar charts, radial pie/donut charts, and faceted charts cleanly', () => {
+    const pieCsv = ['country,share', 'Iceland,99', 'Norway,98', 'Brazil,85'].join('\n')
+    const pieTable = parseTable(pieCsv)
+    const pieSpec = defaultSpec('Renewable share')
+    pieSpec.chart.type = 'donut'
+    pieSpec.chart.encodings = { x: 'country', y: ['share'], series: null }
+    pieSpec.chart.style.palette = 'okabe-ito'
+
+    const pieResult = buildInteractiveHtmlExport(pieTable, pieSpec, {
+      embedId: 'pc-pie',
+    })
+    expect(pieResult.message).toBeNull()
+    expect(pieResult.pointCount).toBe(3)
+    expect(pieResult.wcag.passes).toBe(true)
+    expect(pieResult.html).toContain('of total')
+
+    const facetSpec = lineSpec()
+    facetSpec.chart.facet = { column: 'region', columns: 0 }
+    const facetResult = buildInteractiveHtmlExport(table, facetSpec, {
+      embedId: 'pc-facet',
+    })
+    expect(facetResult.message).toBeNull()
+    expect(facetResult.pointCount).toBe(9)
+  })
+
+  it('respects includeDataTable: false while keeping semantic SVG <title> and <desc>', () => {
+    const result = buildInteractiveHtmlExport(table, lineSpec(), {
+      includeDataTable: false,
+      embedId: 'pc-no-table',
+    })
+    expect(result.message).toBeNull()
+    expect(result.html).toContain('<title id="pc-no-table-title">')
+    expect(result.html).toContain('<desc id="pc-no-table-desc">')
+    expect(result.html).not.toContain('<table class="pc-data-table"')
+  })
+})

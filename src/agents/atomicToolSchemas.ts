@@ -480,7 +480,7 @@ export const PURECHART_ATOMIC_TOOL_SCHEMAS: readonly AtomicToolSchemaSpec[] = [
         palette: {
           type: 'string',
           description:
-            'Built-in palette id (quiet, science, meadow, ember, mono) or custom palette id.',
+            'Built-in palette id (science, purescience-accessible, okabe-ito, paul-tol, quiet, meadow, ember, mono) or custom palette id.',
         },
         label: {
           type: 'string',

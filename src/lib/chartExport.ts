@@ -1,6 +1,23 @@
 import { CHART_FONT_FAMILY } from './chartTheme'
 import type { DataTable } from './dataParse'
 
+export {
+  buildInteractiveHtmlExport,
+  type InteractiveHtmlExportOptions,
+  type InteractiveHtmlExportResult,
+  type InteractivePointPayload,
+} from './chartHtmlExport'
+export {
+  applyWcagPaletteAutoFix,
+  auditChartWcag,
+  buildAccessibleDataTableHtml,
+  checkWcagContrast,
+  escapeHtml,
+  injectAccessibleSvgSemantics,
+  type WcagAuditReport,
+  type WcagContrastCheck,
+} from './chartWcag'
+
 /**
  * Marks SVG nodes that belong to the live exploration state — hover
  * tooltip, pinned points, brush, zoom readout, the pointer-capture rect —

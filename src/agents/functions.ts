@@ -27,6 +27,7 @@ import {
   validateChartAnnotations,
 } from '../lib/chartAnnotationValidation'
 import { validateChartExportSize } from '../lib/chartExport'
+import { auditChartWcag } from '../lib/chartWcag'
 import { facetLayout, facetValues } from '../lib/chartFacet'
 import { chartDescription, chartFindings } from '../lib/chartFindings'
 import { applyForm, suggestForms } from '../lib/chartForms'
@@ -707,7 +708,7 @@ export const PURECHART_FUNCTIONS: readonly AppFunctionDefinition<ChartAgentToolC
         palette: {
           type: 'string',
           description:
-            'Built-in palette id (science, quiet, meadow, ember, mono) or existing custom palette id.',
+            'Built-in palette id (science, purescience-accessible, okabe-ito, paul-tol, quiet, meadow, ember, mono) or existing custom palette id.',
         },
         customPalette: {
           type: 'object',
@@ -1463,6 +1464,14 @@ export const PURECHART_FUNCTIONS: readonly AppFunctionDefinition<ChartAgentToolC
           recommendedActions.add('Add a data-grounded caption via fn_autoFixAndPolishChart (autoCaptionFromFindings: true).')
         }
 
+        const wcag = auditChartWcag(ctx.table, effectiveSpec)
+        if (!wcag.passes) {
+          warnings.push(`WCAG 2.2 contrast: ${wcag.summary}`)
+          recommendedActions.add(
+            'Switch to the PureScience Accessible palette (purescience-accessible) so all marks (>= 3:1) and labels (>= 4.5:1) pass WCAG 2.2 AA.',
+          )
+        }
+
         return {
           id,
           title: spec.title,
@@ -1471,6 +1480,14 @@ export const PURECHART_FUNCTIONS: readonly AppFunctionDefinition<ChartAgentToolC
           blockers,
           warnings,
           editorial: hygiene,
+          wcag: {
+            passes: wcag.passes,
+            graphicPassed: wcag.graphicPassed,
+            textPassed: wcag.textPassed,
+            issueCount: wcag.issues.length,
+            recommendedPaletteId: wcag.recommendedPaletteId,
+            altDescription: wcag.altDescription,
+          },
           ...(monochromeReady !== undefined ? { monochromeReady } : {}),
         }
       })
